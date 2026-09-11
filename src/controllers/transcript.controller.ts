@@ -1,5 +1,14 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
+import { validateTranscript } from '../utils/exam-validation';
+
+function fail(res: Response, log: unknown): void {
+  console.error(log);
+  res.status(500).json({
+    success: false,
+    message: 'Lỗi server khi xử lý transcript.',
+  });
+}
 
 export const TranscriptController = {
   /**
@@ -11,16 +20,14 @@ export const TranscriptController = {
       const groupId = req.params.groupId as string;
       const { transcript } = req.body;
 
-      // 1. Validate đầu vào: Bắt buộc phải là một mảng JSON
-      if (!transcript || !Array.isArray(transcript)) {
-        return res.status(400).json({ 
-          success: false, 
-          message: 'Dữ liệu transcript không hợp lệ. Vui lòng cung cấp một mảng (Array) các đoạn thoại.' 
+      // Validate sâu từng đoạn (startTime số, text non-empty, giới hạn size chống payload khổng lồ)
+      const parsed = validateTranscript(transcript);
+      if (!parsed.ok) {
+        return res.status(400).json({
+          success: false,
+          message: parsed.message,
         });
       }
-
-      // Có thể thêm bước validate sâu hơn ở đây (kiểm tra startTime, endTime, text của từng object)
-      // nếu bạn muốn chặt chẽ tuyệt đối, nhưng Array.isArray là đủ để DB không báo lỗi.
 
       // 2. Kiểm tra Group có tồn tại không
       const group = await prisma.questionGroup.findUnique({
@@ -34,8 +41,8 @@ export const TranscriptController = {
       // 3. Cập nhật vào Database
       const updatedGroup = await prisma.questionGroup.update({
         where: { id: groupId },
-        data: { 
-          transcript: transcript // Prisma tự động ép kiểu thành JSONB trong Postgres
+        data: {
+          transcript: parsed.transcript // Prisma tự động ép kiểu thành JSONB trong Postgres
         },
         select: {
           id: true,
@@ -50,18 +57,21 @@ export const TranscriptController = {
       });
 
     } catch (error: any) {
+      if (error?.code === 'P2025') {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy Question Group.' });
+      }
       console.error('[Transcript Update Error]:', error);
-      return res.status(500).json({ 
-        success: false, 
+      return res.status(500).json({
+        success: false,
         message: 'Lỗi server khi cập nhật Transcript.',
-        error: error.message 
       });
     }
   },
 
   /**
    * GET /api/question-groups/:groupId/transcript
-   * Lấy chi tiết đoạn văn, audio và Transcript để Frontend render giao diện Karaoke Sync
+   * Lấy chi tiết đoạn văn, audio và Transcript để Frontend render giao diện Karaoke Sync.
+   * Chống lộ đề: nhóm phải thuộc đề PUBLISHED và user phải có lượt làm (hoặc là admin).
    */
   getTranscript: async (req: Request, res: Response) => {
     try {
@@ -70,19 +80,42 @@ export const TranscriptController = {
         where: { id: groupId },
         select: {
           id: true,
+          testId: true,
           passageText: true,
           audioUrl: true,
+          imageUrl: true,
           transcript: true,
         }
       });
 
-      if (!groupData) {
+      if (!groupData || !groupData.testId) {
         return res.status(404).json({ success: false, message: 'Không tìm thấy Question Group.' });
+      }
+
+      const test = await prisma.test.findFirst({
+        where: { id: groupData.testId, status: 'PUBLISHED' },
+        select: { id: true },
+      });
+      if (!test) {
+        // Đề nháp/draft: đoán groupId cũng không đọc được nội dung
+        return res.status(404).json({ success: false, message: 'Không tìm thấy Question Group.' });
+      }
+      if (req.user?.role !== 'ADMIN') {
+        const attempt = await prisma.testAttempt.findFirst({
+          where: { userId: req.user!.id, testId: test.id },
+          select: { id: true },
+        });
+        if (!attempt) {
+          return res.status(403).json({ success: false, message: 'Bạn cần bắt đầu làm đề mới được xem transcript.' });
+        }
       }
 
       // Nếu chưa có transcript, trả về mảng rỗng thay vì null để Frontend không bị lỗi khi dùng .map()
       const responseData = {
-        ...groupData,
+        id: groupData.id,
+        passageText: groupData.passageText,
+        audioUrl: groupData.audioUrl,
+        imageUrl: groupData.imageUrl,
         transcript: groupData.transcript || [],
       };
 
@@ -93,12 +126,7 @@ export const TranscriptController = {
       });
 
     } catch (error: any) {
-      console.error('[Transcript Get Error]:', error);
-      return res.status(500).json({ 
-        success: false, 
-        message: 'Lỗi server khi lấy dữ liệu Transcript.',
-        error: error.message 
-      });
+      fail(res, `[Transcript Get Error]: ${error?.message}`);
     }
   }
 };

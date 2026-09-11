@@ -1,5 +1,14 @@
 import { Request, Response, NextFunction } from 'express';
 
+// Không bao giờ lộ chi tiết DB/schema ra client: chỉ cho phép message an toàn, còn lại map về mã chung.
+function sanitizeMessage(err: any, fallback: string): string {
+  const raw = typeof err?.message === 'string' ? err.message : '';
+  if (/^P\d{4}\b/.test(raw)) return fallback; // Prisma P2002/P2025/... chứa tên bảng/cột
+  if (/prisma|postgres|relation "|column "|constraint/i.test(raw)) return fallback;
+  if (raw.length > 300) return fallback;
+  return raw || fallback;
+}
+
 export const errorHandler = (err: any, req: Request, res: Response, next: NextFunction): void => {
   console.error(`[Lỗi Hệ Thống]: ${err.message}`);
   
@@ -8,22 +17,34 @@ export const errorHandler = (err: any, req: Request, res: Response, next: NextFu
   }
 
   // Multer: file quá lớn hoặc sai định dạng -> trả 400 với message rõ ràng
-  if (err?.code === 'LIMIT_FILE_SIZE') {
+  if (err?.code === 'LIMIT_FILE_SIZE' || err?.code === 'LIMIT_UNEXPECTED_FILE') {
     res.status(400).json({ success: false, status: 'error', message: 'File vượt quá dung lượng cho phép.' });
     return;
   }
   if (err?.message?.startsWith('Định dạng file không hỗ trợ')) {
-    res.status(400).json({ success: false, status: 'error', message: err.message });
+    res.status(400).json({ success: false, status: 'error', message: 'Định dạng file không hỗ trợ.' });
+    return;
+  }
+  // JSON body hỏng
+  if (err?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+    res.status(400).json({ success: false, status: 'error', message: 'Dữ liệu gửi lên không hợp lệ!' });
+    return;
+  }
+  // Payload vượt limit 1mb
+  if (err?.type === 'entity.too.large') {
+    res.status(413).json({ success: false, status: 'error', message: 'Dữ liệu gửi lên quá lớn!' });
     return;
   }
 
-  const statusCode = err.statusCode || err.status || 500;
-  // Lỗi 4xx thì trả message thật để FE hiển thị; lỗi 5xx mới che giấu ở production
+  let statusCode = Number(err.statusCode || err.status || 500);
+  if (!Number.isInteger(statusCode) || statusCode < 400 || statusCode > 599) statusCode = 500;
+  // Lỗi 4xx thì trả message đã sanitize để FE hiển thị; lỗi 5xx che giấu ở production
   const message = statusCode < 500
-    ? (err.message || 'Yêu cầu không hợp lệ!')
-    : (process.env.NODE_ENV === 'development' ? (err.message || 'Lỗi hệ thống nội bộ!') : 'Lỗi hệ thống nội bộ!');
+    ? sanitizeMessage(err, 'Yêu cầu không hợp lệ!')
+    : (process.env.NODE_ENV === 'development' ? sanitizeMessage(err, 'Lỗi hệ thống nội bộ!') : 'Lỗi hệ thống nội bộ!');
 
   res.status(statusCode).json({
+    success: false,
     status: 'error',
     message,
     ...(process.env.NODE_ENV === 'development' && { stack: err.stack }),

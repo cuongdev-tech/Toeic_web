@@ -73,9 +73,9 @@ function parseOptions(optionsInput: unknown): string[] {
   return [];
 }
 
-/** Chữ cái đáp án (A-D), fallback theo vị trí khi text không có prefix. */
+/** Chữ cái đáp án (A-D). Strict: chỉ prefix "A. "/"(B)"..., còn lại fallback vị trí ("Despite..." không phải A). */
 function letterOf(optionText: string, idx: number): string {
-  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/) || optionText.match(/^\s*([A-D])/);
+  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/);
   return m ? m[1] : String.fromCharCode(65 + idx);
 }
 
@@ -418,15 +418,17 @@ export default function TestReview() {
                   <p className="text-sm text-slate-500 mt-1">Thử đổi kết quả, Part hoặc từ khóa tìm kiếm.</p>
                 </div>
               )}
-              {filtered.map(({ detail: q, originalIndex: index }) => {
+              {filtered.map(({ detail: q, originalIndex: index }, visibleIdx) => {
             const parsedOptions = parseOptions(q.options);
-            const prevQ = index > 0 ? data.details[index - 1] : undefined;
+            // So với câu VISIBLE trước đó (không phải details[index-1] gốc):
+            // lọc bỏ câu giữa nhóm thì câu còn lại đầu nhóm vẫn hiện passage.
+            const prevVisibleQ = visibleIdx > 0 ? filtered[visibleIdx - 1].detail : undefined;
 
             // Check if context (media/passage) should be shown
-            const isNewGroup = !prevQ ||
-              (q.audioUrl !== prevQ.audioUrl) ||
-              (q.passageText !== prevQ.passageText) ||
-              (q.imageUrl !== prevQ.imageUrl);
+            const isNewGroup = !prevVisibleQ ||
+              (q.audioUrl !== prevVisibleQ.audioUrl) ||
+              (q.passageText !== prevVisibleQ.passageText) ||
+              (q.imageUrl !== prevVisibleQ.imageUrl);
 
             const hasMedia = isNewGroup && (q.audioUrl || q.passageText || q.imageUrl);
 

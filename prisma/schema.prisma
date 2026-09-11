@@ -38,6 +38,7 @@ model User {
   fullName     String
   role         Role          @default(STUDENT)
   isActive     Boolean       @default(true)
+  mustChangePassword Boolean @default(false) // Admin reset -> bắt đổi ở lần đăng nhập sau
   targetScore  Int           @default(700) // Mục tiêu TOEIC của học viên (10-990), đồng bộ đa thiết bị
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
@@ -47,6 +48,8 @@ model User {
   vocabularies Vocabulary[]
   auditLogs    AuditLog[]
   passwordResetTokens PasswordResetToken[]
+  refreshTokens RefreshToken[]
+  @@index([createdAt])
   @@map("users")
 }
 
@@ -59,7 +62,7 @@ model AuditLog {
   metadata  Json?
   createdAt DateTime @default(now())
 
-  actor User @relation(fields: [actorId], references: [id], onDelete: Cascade)
+  actor User @relation(fields: [actorId], references: [id], onDelete: Restrict)
 
   @@index([actorId])
   @@index([entity, entityId])
@@ -80,6 +83,25 @@ model PasswordResetToken {
   @@index([userId])
   @@index([expiresAt])
   @@map("password_reset_tokens")
+}
+
+/// 1b. REFRESH TOKEN (xoay vòng + revoke được; Phase 2 dùng để vô hiệu session khi đổi/reset mật khẩu)
+model RefreshToken {
+  id        String    @id @default(uuid())
+  jti       String    @unique // ID duy nhất của token, lưu trong claim JWT
+  userId    String
+  tokenHash String    @unique // SHA-256 của refresh token thô, không lưu token thô
+  expiresAt DateTime
+  revokedAt DateTime?
+  ip        String?
+  userAgent String?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("refresh_tokens")
 }
 
 /// 2. BẢNG NHÓM CÂU HỎI (Hỗ trợ Part 3, 4, 6, 7 - Nhiều câu hỏi chung 1 đoạn văn/audio)
@@ -130,12 +152,13 @@ model Question {
   updatedAt     DateTime       @updatedAt
 
   // Quan hệ
-  group         QuestionGroup? @relation(fields: [groupId], references: [id], onDelete: SetNull)
+  group         QuestionGroup? @relation(fields: [groupId], references: [id], onDelete: Restrict)
   tests         TestQuestion[]
   answers       AttemptAnswer[]
   vocabLinks    QuestionWord[]
 
   @@index([groupId])
+  @@index([createdAt])
   @@map("questions")
 }
 
@@ -156,6 +179,7 @@ model Test {
   questionGroups QuestionGroup[]
   attempts    TestAttempt[]
 
+  @@index([createdAt])
   @@map("tests")
 }
 
@@ -171,6 +195,7 @@ model TestQuestion {
   question    Question @relation(fields: [questionId], references: [id], onDelete: Cascade)
 
   @@unique([testId, questionId]) // Đảm bảo 1 đề ko add trùng 1 câu
+  @@unique([testId, orderIndex]) // Chống race tạo trùng số thứ tự khi 2 admin thêm song song
   @@index([testId])
   @@map("test_questions")
 }
@@ -187,6 +212,7 @@ model TestAttempt {
   timeRemaining     Int             // Thời gian còn lại (Giây) - Cập nhật liên tục
   deadlineAt        DateTime?       // Hạn nộp do SERVER chốt lúc start (startedAt + duration). Null với lượt cũ -> fallback startedAt + duration
   cheatWarningCount Int             @default(0) // Số lần chuyển tab/thoát full-screen
+  isLate            Boolean         @default(false) // Nộp trong ân hạn sau deadline (vẫn tính điểm nhưng bị gắn cờ)
 
   // TÍNH NĂNG 2 & 4: Điểm số và Phân tích tổng hợp
   listeningScore    Int?            // Điểm quy đổi (5-495)
@@ -199,14 +225,16 @@ model TestAttempt {
   startedAt         DateTime        @default(now())
   submittedAt       DateTime?       // Thời gian thực sự nộp bài
 
-  // Quan hệ
-  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
-  test              Test            @relation(fields: [testId], references: [id], onDelete: Cascade)
+  // Quan hệ (Restrict để xóa User/Test không lặng lẽ xóa lịch sử thi của học viên)
+  user              User            @relation(fields: [userId], references: [id], onDelete: Restrict)
+  test              Test            @relation(fields: [testId], references: [id], onDelete: Restrict)
   answers           AttemptAnswer[]
 
   @@index([userId])
   @@index([testId])
   @@index([status])
+  @@index([userId, testId, status])
+  @@index([startedAt])
   @@map("test_attempts")
 }
 
@@ -219,9 +247,9 @@ model AttemptAnswer {
   selectedOption  String?     // Đáp án học viên chọn ("A", "B", "C", "D" hoặc null nếu chưa làm)
   isCorrect       Boolean?    // Chỉ tính toán khi nộp bài (submit)
 
-  // Quan hệ
+  // Quan hệ (Restrict để xóa câu hỏi không lặng lẽ xóa đáp án lịch sử)
   attempt         TestAttempt @relation(fields: [attemptId], references: [id], onDelete: Cascade)
-  question        Question    @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  question        Question    @relation(fields: [questionId], references: [id], onDelete: Restrict)
 
   @@unique([attemptId, questionId])
   @@index([attemptId])
@@ -242,6 +270,7 @@ model Vocabulary {
   // Quan hệ: 1 User có nhiều Từ vựng
   user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
 
+  @@unique([userId, word]) // Chống sổ tay trùng từ ("Contract"/"contract " trôi dạt)
   @@index([userId])
   @@map("vocabularies")
 }
@@ -249,7 +278,7 @@ model Vocabulary {
 /// 9. KHO TỪ VỰNG CHUNG THEO CHỦ ĐỀ (Admin biên soạn, học viên thêm 1 chạm về sổ tay)
 model VocabTopic {
   id          String      @id @default(uuid())
-  title       String
+  title       String      @unique
   description String?     @db.Text
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
@@ -272,6 +301,7 @@ model TopicWord {
   topic     VocabTopic @relation(fields: [topicId], references: [id], onDelete: Cascade)
   questionLinks QuestionWord[]
 
+  @@unique([topicId, word]) // Chống kho chung trùng từ trong cùng topic
   @@index([topicId])
   @@map("topic_words")
 }

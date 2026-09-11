@@ -1,7 +1,16 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
-import { Role } from '@prisma/client';
-import { computeStreak } from '../utils/streak';
+import { computeStreak, toVnDayKey, toVnDayNumber } from '../utils/streak';
+
+/** 7 ngày gần nhất (lịch VN): mỗi ngày là nửa-khoảng [00:00, 24:00) giờ VN, tính từ instant UTC. */
+function vnLast7Days(now: Date): { key: string; start: Date; end: Date }[] {
+  const todayNum = toVnDayNumber(now);
+  return Array.from({ length: 7 }, (_, index) => {
+    const dayNum = todayNum - (6 - index);
+    const start = new Date(dayNum * 86400000 - 7 * 60 * 60 * 1000); // 00:00 giờ VN
+    return { key: toVnDayKey(start), start, end: new Date(start.getTime() + 86400000) };
+  });
+}
 
 export const DashboardController = {
   getStudentDashboard: async (req: Request, res: Response) => {
@@ -9,7 +18,7 @@ export const DashboardController = {
       const userId = req.user?.id;
       if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
-      const [recentAttempts, inProgress, submittedAttempts, correctCount, answeredCount, me] = await Promise.all([
+      const [recentAttempts, inProgress, submittedAttempts, correctCount, answeredCount, skippedCount, me] = await Promise.all([
         prisma.testAttempt.findMany({
           where: { userId },
           include: { test: { select: { id: true, title: true, duration: true } } },
@@ -22,36 +31,41 @@ export const DashboardController = {
           orderBy: { startedAt: 'desc' },
         }),
         prisma.testAttempt.findMany({
-          where: { userId, status: 'SUBMITTED', totalScore: { not: null } },
+          where: { userId, status: 'SUBMITTED' },
           select: { totalScore: true, startedAt: true, submittedAt: true },
-          orderBy: { startedAt: 'asc' },
+          orderBy: { submittedAt: 'asc' },
         }),
         // Số câu trả lời đúng của học viên (kéo lên giao diện làm tử số accuracy)
         prisma.attemptAnswer.count({
           where: { attempt: { userId, status: 'SUBMITTED' }, isCorrect: true },
         }),
-        // Tổng số câu đã trả lời (mẫu số accuracy)
+        // Tổng số câu đã chấm (mẫu số accuracy: gồm cả câu bỏ trống vì lúc nộp blank cũng bị tính sai)
         prisma.attemptAnswer.count({
           where: { attempt: { userId, status: 'SUBMITTED' }, isCorrect: { not: null } },
+        }),
+        // Câu bỏ trống (minh bạch thêm, không giấu trong accuracy)
+        prisma.attemptAnswer.count({
+          where: { attempt: { userId, status: 'SUBMITTED' }, selectedOption: null },
         }),
         prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true } }),
       ]);
 
-      const scores = submittedAttempts.map((attempt) => attempt.totalScore || 0);
-      const last7Days = Array.from({ length: 7 }, (_, index) => {
-        const date = new Date();
-        date.setHours(0, 0, 0, 0);
-        date.setDate(date.getDate() - (6 - index));
-        const nextDate = new Date(date);
-        nextDate.setDate(nextDate.getDate() + 1);
-        return {
-          date: date.toISOString().slice(0, 10),
-          count: submittedAttempts.filter((attempt) => attempt.startedAt >= date && attempt.startedAt < nextDate).length,
-        };
-      });
+      // Điểm null (đề không có câu) bị loại khỏi trung bình/cao nhất thay vì kéo về 0
+      const scores = submittedAttempts.flatMap((attempt) => (typeof attempt.totalScore === 'number' ? [attempt.totalScore] : []));
+      const submittedDates = submittedAttempts
+        .filter((attempt) => attempt.submittedAt)
+        .map((attempt) => ({ startedAt: attempt.startedAt, submittedAt: attempt.submittedAt as Date }));
+      const now = new Date();
+      const last7Days = vnLast7Days(now).map(({ key, start, end }) => ({
+        date: key,
+        count: submittedDates.filter((attempt) => attempt.submittedAt >= start && attempt.submittedAt < end).length,
+      }));
 
       // ---- Chuỗi ngày học liên tục (Streak, logic dùng chung với trang Huy hiệu) ----
-      const { currentStreak, longestStreak, todayDone } = computeStreak(submittedAttempts);
+      const { currentStreak, longestStreak, todayDone } = computeStreak(
+        submittedDates.map((a) => ({ ...a, status: 'SUBMITTED' as const })),
+        now,
+      );
 
       // 7 chấm tròn cho UI (6 ngày trước + hôm nay), khớp weeklyProgress.
       const weekDots = last7Days.map((d) => ({ date: d.date, done: d.count > 0 }));
@@ -65,7 +79,7 @@ export const DashboardController = {
                COUNT(a."id")::int AS "totalCompleted"
         FROM "users" u
         JOIN "test_attempts" a ON a."userId" = u."id"
-        WHERE a."status" = 'SUBMITTED' AND u."role" = 'STUDENT' AND u."isActive" = true
+        WHERE a."status" = 'SUBMITTED' AND a."totalScore" IS NOT NULL AND u."role" = 'STUDENT' AND u."isActive" = true
         GROUP BY u."id", u."fullName"
         ORDER BY "highestScore" DESC, "totalCompleted" DESC
         LIMIT 5;
@@ -86,7 +100,7 @@ export const DashboardController = {
           SELECT MAX(a."totalScore") AS "mx"
           FROM "users" u
           JOIN "test_attempts" a ON a."userId" = u."id"
-          WHERE a."status" = 'SUBMITTED' AND u."role" = 'STUDENT' AND u."isActive" = true
+          WHERE a."status" = 'SUBMITTED' AND a."totalScore" IS NOT NULL AND u."role" = 'STUDENT' AND u."isActive" = true
           GROUP BY u."id"
           HAVING MAX(a."totalScore") > ${myBest}
         ) t;
@@ -99,10 +113,12 @@ export const DashboardController = {
 
       // ---- Lộ trình ôn hôm nay: 3 Part yếu nhất + đề phù hợp nhất cho mỗi Part ----
       // Tín hiệu: accuracy theo Part từ mọi lượt đã nộp (cần >= 3 câu mới đủ tin).
-      // Đề gợi ý: đề PUBLISHED có nhiều câu thuộc Part đó nhất.
-      const [planAnswers, planLinks, myWords, topicWords, attachments] = await Promise.all([
+      // Mỗi câu chỉ tính 1 lần (kết quả gần nhất — dedup), accuracy có decay recency:
+      // đáp án mới trọng số cao hơn để Part mới sa sút không bị lịch sử cũ kéo lên.
+      // Đề gợi ý: đề PUBLISHED có nhiều câu thuộc Part đó nhất, ưu tiên đề chưa làm.
+      const [planAnswers, planLinks, myWords, topicWords, attachments, doneTestIds] = await Promise.all([
         prisma.attemptAnswer.findMany({
-          where: { attempt: { userId, status: 'SUBMITTED' }, isCorrect: { not: null } },
+          where: { attempt: { userId, status: 'SUBMITTED', submittedAt: { not: null } }, isCorrect: { not: null } },
           include: {
             question: { select: { partNumber: true } },
             attempt: { select: { submittedAt: true } },
@@ -126,23 +142,35 @@ export const DashboardController = {
             word: { select: { topicId: true } },
           },
         }),
+        prisma.testAttempt.findMany({
+          where: { userId, status: 'SUBMITTED' },
+          select: { testId: true },
+          distinct: ['testId'],
+        }),
       ]);
+      const doneSet = new Set(doneTestIds.map((r) => r.testId));
 
-      const partStats = new Map<number, { correct: number; total: number }>();
+      const partStats = new Map<number, { correct: number; total: number; wCorrect: number; wTotal: number }>();
       const seenQuestion = new Set<string>();
       const unresolvedByPart = new Map<number, number>();
-      for (const ans of planAnswers) {
+      // planAnswers đã xếp mới-nhất-trước: index càng nhỏ càng mới -> trọng số decay 0.97^index.
+      planAnswers.forEach((ans, idx) => {
         const part = ans.question.partNumber;
-        const stat = partStats.get(part) ?? { correct: 0, total: 0 };
-        stat.total += 1;
-        if (ans.isCorrect) stat.correct += 1;
-        partStats.set(part, stat);
         // Mới nhất trước nên lần đầu gặp mỗi câu là kết quả gần nhất.
-        if (!seenQuestion.has(ans.questionId)) {
-          seenQuestion.add(ans.questionId);
-          if (!ans.isCorrect) unresolvedByPart.set(part, (unresolvedByPart.get(part) ?? 0) + 1);
+        // Mỗi câu chỉ tính 1 lần (kết quả mới nhất): cày đi cày lại 1 câu dễ không còn kéo accuracy.
+        if (seenQuestion.has(ans.questionId)) return;
+        seenQuestion.add(ans.questionId);
+        const weight = Math.pow(0.97, idx);
+        const stat = partStats.get(part) ?? { correct: 0, total: 0, wCorrect: 0, wTotal: 0 };
+        stat.total += 1;
+        stat.wTotal += weight;
+        if (ans.isCorrect) {
+          stat.correct += 1;
+          stat.wCorrect += weight;
         }
-      }
+        partStats.set(part, stat);
+        if (!ans.isCorrect) unresolvedByPart.set(part, (unresolvedByPart.get(part) ?? 0) + 1);
+      });
 
       const testsById = new Map<string, { id: string; title: string; duration: number; partCounts: Map<number, number> }>();
       for (const link of planLinks) {
@@ -158,13 +186,14 @@ export const DashboardController = {
       // Chủ đề gợi ý cho Part yếu: chủ đề có nhiều từ được gắn vào câu hỏi
       // Part đó nhất (admin tạo liên kết bằng cách gắn từ), ưu tiên chủ đề
       // học viên chưa học hết. Chưa có liên kết nào thì gợi ý chủ đề còn dở đầu tiên.
-      const mineWords = new Set(myWords.map((v) => v.word.toLowerCase()));
+      const normalizeWord = (w: string) => w.trim().toLowerCase();
+      const mineWords = new Set(myWords.map((v) => normalizeWord(v.word)));
       const topicMeta = new Map<string, { title: string; total: number; added: number }>();
       const topicTitles = new Map<string, string>();
       for (const w of topicWords) {
         const meta = topicMeta.get(w.topicId) ?? { title: '', total: 0, added: 0 };
         meta.total += 1;
-        if (mineWords.has(w.word.toLowerCase())) meta.added += 1;
+        if (mineWords.has(normalizeWord(w.word))) meta.added += 1;
         topicMeta.set(w.topicId, meta);
       }
       const topicList = await prisma.vocabTopic.findMany({
@@ -205,16 +234,28 @@ export const DashboardController = {
         .filter(([, stat]) => stat.total >= MIN_ANSWERED_PER_PART)
         .map(([partNumber, stat]) => {
           let recommendedTest: { id: string; title: string; duration: number; partCount: number } | null = null;
-          for (const test of testsById.values()) {
-            const partCount = test.partCounts.get(partNumber) ?? 0;
-            if (partCount === 0) continue;
-            if (!recommendedTest || partCount > recommendedTest.partCount) {
-              recommendedTest = { id: test.id, title: test.title, duration: test.duration, partCount };
+          const pickBest = (onlyUnseen: boolean) => {
+            let best: { id: string; title: string; duration: number; partCount: number } | null = null;
+            for (const test of testsById.values()) {
+              if (onlyUnseen && doneSet.has(test.id)) continue;
+              const partCount = test.partCounts.get(partNumber) ?? 0;
+              if (partCount === 0) continue;
+              if (
+                !best ||
+                partCount > best.partCount ||
+                (partCount === best.partCount && test.duration < best.duration)
+              ) {
+                best = { id: test.id, title: test.title, duration: test.duration, partCount };
+              }
             }
-          }
+            return best;
+          };
+          // Ưu tiên đề chưa làm (giữ động lực), hết đề mới gợi ý đề đã làm tốt nhất.
+          recommendedTest = pickBest(true) ?? pickBest(false);
+          const weightedAccuracy = stat.wTotal > 0 ? Math.round((stat.wCorrect / stat.wTotal) * 100) : 0;
           return {
             partNumber,
-            accuracy: Math.round((stat.correct / stat.total) * 100),
+            accuracy: weightedAccuracy,
             answered: stat.total,
             correct: stat.correct,
             unresolvedMistakes: unresolvedByPart.get(partNumber) ?? 0,
@@ -244,7 +285,10 @@ export const DashboardController = {
           recentAttempts,
           inProgress,
           weeklyProgress: last7Days,
-          scoreHistory: submittedAttempts.map((attempt) => ({ date: attempt.startedAt, score: attempt.totalScore || 0 })),
+          // Thống nhất submittedAt cho chart lịch sử (startedAt là lúc mở đề, không phải lúc tính điểm).
+          scoreHistory: submittedAttempts
+            .filter((attempt) => attempt.submittedAt)
+            .map((attempt) => ({ date: attempt.submittedAt as Date, score: attempt.totalScore || 0 })),
         },
       });
     } catch (error: any) {
@@ -252,79 +296,6 @@ export const DashboardController = {
       return res.status(500).json({ success: false, message: 'Không thể tải dashboard cá nhân.' });
     }
   },
-  /**
-   * GET /api/admin/dashboard/stats
-   * Lấy dữ liệu tổng hợp cho Admin Dashboard
-   */
-  getDashboardStats: async (req: Request, res: Response) => {
-    try {
-      // 1. TẠO TEMPLATE 7 NGÀY GẦN NHẤT ĐỂ ĐẢM BẢO FRONTEND VẼ CHART KHÔNG BỊ GÃY
-      // Tạo mảng chứa 7 chuỗi ngày (YYYY-MM-DD), từ 6 ngày trước đến hôm nay
-      const last7DaysTemplate = Array.from({ length: 7 }).map((_, i) => {
-        const d = new Date();
-        d.setDate(d.getDate() - (6 - i)); 
-        return d.toISOString().split('T')[0]; // Format: YYYY-MM-DD
-      });
-
-      // 2. CHẠY PARALLEL QUERIES (Tối ưu hiệu suất DB)
-      const [totalStudents, totalTests, totalAttempts, rawDailyStats] = await Promise.all([
-        // Đếm tổng Học viên
-        prisma.user.count({
-          where: { role: Role.STUDENT },
-        }),
-        
-        // Đếm tổng Đề thi
-        prisma.test.count(),
-        
-        // Đếm tổng Lượt làm bài
-        prisma.testAttempt.count(),
-
-        // Gom nhóm số lượt thi theo 7 ngày gần nhất (PostgreSQL specific query)
-        // Dùng TO_CHAR để ép kiểu datetime về YYYY-MM-DD, dùng ::int để cast BigInt về số thường
-        prisma.$queryRaw<Array<{ date: string; count: number }>>`
-          SELECT 
-            TO_CHAR("startedAt", 'YYYY-MM-DD') as "date", 
-            COUNT(*)::int as "count"
-          FROM "test_attempts"
-          WHERE "startedAt" >= CURRENT_DATE - INTERVAL '6 days'
-          GROUP BY TO_CHAR("startedAt", 'YYYY-MM-DD')
-          ORDER BY "date" ASC;
-        `
-      ]);
-
-      // 3. MAP DỮ LIỆU TỪ DB VÀO TEMPLATE 7 NGÀY
-      // Xử lý việc nếu 1 ngày không có ai thi, SQL sẽ không trả về ngày đó -> Set count = 0
-      const chartData = last7DaysTemplate.map((dateStr) => {
-        const found = rawDailyStats.find((row) => row.date === dateStr);
-        return {
-          date: dateStr,
-          count: found ? found.count : 0,
-        };
-      });
-
-      // 4. TRẢ VỀ RESPONSE CHUẨN
-      return res.status(200).json({
-        success: true,
-        message: 'Lấy dữ liệu thống kê Dashboard thành công',
-        data: {
-          overview: {
-            totalStudents,
-            totalTests,
-            totalAttempts,
-          },
-          chartData: {
-            last7DaysAttempts: chartData,
-          }
-        },
-      });
-
-    } catch (error: any) {
-      console.error('[Dashboard Error]:', error);
-      return res.status(500).json({ 
-        success: false, 
-        message: 'Lỗi server khi tính toán số liệu thống kê.',
-        error: error.message 
-      });
-    }
-  },
+  // NOTE: số liệu Admin nằm ở AdminController.getAdminStats (GET /api/admin/dashboard/stats).
+  // Không giữ getDashboardStats ở đây để tránh 2 route /admin/dashboard chồng lấn (fallthrough giòn).
 };

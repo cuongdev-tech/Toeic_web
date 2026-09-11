@@ -10,14 +10,22 @@ dotenv.config();
 
 const app: Application = express();
 app.set('trust proxy', 1);
-const allowedOrigins = process.env.FRONTEND_URL
-  ? process.env.FRONTEND_URL.split(',').map((origin) => origin.trim())
+
+// Fail-closed CORS: production bắt buộc có FRONTEND_URL, không mở LAN bừa.
+// Dev chỉ nới cho localhost/LAN, không mở mọi Origin (tránh deploy quên NODE_ENV là hở).
+const isProd = process.env.NODE_ENV === 'production';
+const configuredOrigins = process.env.FRONTEND_URL
+  ? process.env.FRONTEND_URL.split(',').map((origin) => origin.trim()).filter(Boolean)
+  : [];
+if (isProd && configuredOrigins.length === 0) {
+  throw new Error('Thiếu FRONTEND_URL ở production. Từ chối boot để tránh gửi link localhost / mở CORS sai.');
+}
+const allowedOrigins = configuredOrigins.length > 0
+  ? configuredOrigins
   : ['http://localhost:5173', 'http://127.0.0.1:5173', 'http://localhost:4173', 'http://127.0.0.1:4173'];
 
-// Ở dev (NODE_ENV !== production): mở hết để tránh lỗi "Failed to fetch"
-// khi mở FE bằng localhost / 127.0.0.1 / IP LAN (192.168.x.x) / port preview.
-// Lên production mới giới hạn theo FRONTEND_URL.
-const isDev = process.env.NODE_ENV !== 'production';
+// Ở dev: chỉ cho localhost + IP LAN + FRONTEND_URL đã cấu hình.
+// Ở production: CHỈ cho FRONTEND_URL đã cấu hình (không nới LAN).
 const isLocalOrigin = (origin: string) =>
   /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?$/.test(origin);
 
@@ -26,17 +34,19 @@ app.use(
     origin: (origin, callback) => {
       // Cho qua request không có Origin (curl, mobile app, health check)
       if (!origin) return callback(null, true);
-      if (isDev) return callback(null, true);
-      if (allowedOrigins.includes(origin) || isLocalOrigin(origin)) {
+      if (allowedOrigins.includes(origin)) {
+        return callback(null, true);
+      }
+      if (!isProd && isLocalOrigin(origin)) {
         return callback(null, true);
       }
       return callback(null, false);
     },
   }),
 );
-app.use(express.json());
-app.use(express.urlencoded({ extended: true }));
-app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads')));
+app.use(express.json({ limit: '1mb' }));
+app.use(express.urlencoded({ extended: true, limit: '1mb' }));
+app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads'), { dotfiles: 'deny', index: false, maxAge: '7d' }));
 
 app.get('/api/health', async (_req: Request, res: Response) => {
   try {
@@ -49,7 +59,7 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 
 app.use('/api/v1', masterRouter);
 app.use((req: Request, res: Response) => {
-  res.status(404).json({ status: 'error', message: `Không tìm thấy API: ${req.method} ${req.originalUrl}` });
+  res.status(404).json({ success: false, status: 'error', message: `Không tìm thấy API: ${req.method} ${req.originalUrl}` });
 });
 app.use(errorHandler);
 

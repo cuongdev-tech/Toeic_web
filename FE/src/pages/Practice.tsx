@@ -64,7 +64,7 @@ function parseOptions(optionsInput: unknown): string[] {
 }
 
 function letterOf(optionText: string, idx: number): string {
-  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/) || optionText.match(/^\s*([A-D])/);
+  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/);
   return m ? m[1] : String.fromCharCode(65 + idx);
 }
 
@@ -119,11 +119,18 @@ export default function Practice() {
       setElapsed(0);
       setPhase('quiz');
     } catch (err: any) {
-      if (!retry) setError(err.message || 'Không tải được bộ câu luyện.');
-      else setPhase('setup');
+      // Luôn hiện lỗi (kể cả bấm "Luyện bộ mới" từ màn kết quả) để không im lặng về setup.
+      setError(err.message || 'Không tải được bộ câu luyện.');
+      if (retry) setPhase('setup');
     } finally {
       setLoading(false);
     }
+  };
+
+  const finishEarly = () => {
+    const unanswered = questions.length - Object.keys(picks).length;
+    if (unanswered > 0 && !window.confirm(`Còn ${unanswered} câu chưa trả lời. Xem kết quả luôn?`)) return;
+    setPhase('result');
   };
 
   const correctCount = questions.filter((q) => picks[q.id] === q.correctAnswer).length;
@@ -322,8 +329,8 @@ export default function Practice() {
             Tiếp <ChevronRight className="w-4 h-4" />
           </button>
         ) : (
-          <button onClick={() => setPhase('result')} disabled={answered < questions.length} className="btn-success px-4" title={answered < questions.length ? 'Trả lời hết các câu để xem kết quả' : 'Xem kết quả'}>
-            <CheckCircle2 className="w-4 h-4" /> Xong
+          <button onClick={finishEarly} className="btn-success px-4" title={answered < questions.length ? `Còn ${questions.length - answered} câu chưa trả lời — bấm để xem kết quả sớm` : 'Xem kết quả'}>
+            <CheckCircle2 className="w-4 h-4" /> {answered < questions.length ? 'Xem KQ sớm' : 'Xong'}
           </button>
         )}
       </div>

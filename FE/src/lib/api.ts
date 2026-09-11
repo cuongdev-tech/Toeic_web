@@ -1,5 +1,49 @@
 export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
 
+const REQUEST_TIMEOUT_MS = 15000;
+
+export class ApiError extends Error {
+  status: number;
+  constructor(status: number, message: string) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+function redirectToLogin() {
+  try {
+    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+      window.location.assign('/login');
+    }
+  } catch { /* bỏ qua */ }
+}
+
+async function fetchWithTimeout(url: string, init: RequestInit, timeoutMs = REQUEST_TIMEOUT_MS): Promise<Response> {
+  const userSignal = init.signal as AbortSignal | undefined;
+  const controller = new AbortController();
+  const onAbort = () => controller.abort();
+  if (userSignal) {
+    if (userSignal.aborted) controller.abort();
+    else userSignal.addEventListener('abort', onAbort, { once: true });
+  }
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+    if (userSignal) userSignal.removeEventListener?.('abort', onAbort);
+  }
+}
+
+function pickToken(data: any): string | null {
+  return data?.token || data?.data?.token || null;
+}
+
+function pickRefreshToken(data: any): string | null {
+  return data?.refreshToken || data?.data?.refreshToken || null;
+}
+
 export async function fetchApi(endpoint: string, options: RequestInit = {}) {
   const token = localStorage.getItem('token');
 
@@ -16,14 +60,18 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
 
   let response: Response;
   try {
-    response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
       ...options,
       headers,
     });
-  } catch {
+  } catch (err: any) {
+    if (err?.name === 'AbortError') {
+      throw new ApiError(408, 'Máy chủ phản hồi quá lâu. Hãy thử lại.');
+    }
     // fetch() ném TypeError: Failed to fetch khi không tới được backend
     // (BE chưa chạy, sai VITE_API_BASE_URL, CORS, mất mạng...)
-    throw new Error(
+    throw new ApiError(
+      0,
       `Không kết nối được tới máy chủ API (${API_BASE_URL}${endpoint}). Hãy chắc chắn backend đang chạy và kiểm tra lại VITE_API_BASE_URL.`,
     );
   }
@@ -31,29 +79,44 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
   if ((response.status === 401 || response.status === 403) && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
     const refreshToken = localStorage.getItem('refreshToken');
     if (refreshToken) {
-      const refreshResponse = await fetch(`${API_BASE_URL}/auth/refresh`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ refreshToken }),
-      });
-      if (refreshResponse.ok) {
-        const refreshData = await refreshResponse.json();
-        const newToken = refreshData.token || refreshData.data?.token;
-        if (newToken) {
-          localStorage.setItem('token', newToken);
-          headers.set('Authorization', `Bearer ${newToken}`);
-          response = await fetch(`${API_BASE_URL}${endpoint}`, { ...options, headers });
+      try {
+        const refreshResponse = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (refreshResponse.ok) {
+          const refreshData = await refreshResponse.json().catch(() => ({}));
+          const newToken = pickToken(refreshData);
+          const newRefresh = pickRefreshToken(refreshData);
+          if (newToken) {
+            localStorage.setItem('token', newToken);
+            if (newRefresh) localStorage.setItem('refreshToken', newRefresh);
+            headers.set('Authorization', `Bearer ${newToken}`);
+            try {
+              response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, { ...options, headers });
+            } catch (err: any) {
+              if (err?.name === 'AbortError') throw new ApiError(408, 'Máy chủ phản hồi quá lâu. Hãy thử lại.');
+              throw new ApiError(0, 'Không kết nối được tới máy chủ API. Hãy thử lại.');
+            }
+          }
+        } else if (refreshResponse.status === 401 || refreshResponse.status === 403) {
+          localStorage.removeItem('token');
+          localStorage.removeItem('refreshToken');
+          localStorage.removeItem('user');
+          redirectToLogin();
         }
-      } else if (refreshResponse.status === 401) {
-        localStorage.removeItem('token');
-        localStorage.removeItem('refreshToken');
+      } catch {
+        // Lỗi mạng khi refresh: giữ response 401 gốc để xử lý bên dưới.
       }
+    } else if (response.status === 401) {
+      redirectToLogin();
     }
   }
 
   // Đọc dạng text trước để phòng hờ response bị rỗng hoặc trả về HTML lỗi
   const text = await response.text();
-  let data;
+  let data: any;
   try {
     data = text ? JSON.parse(text) : {};
   } catch (error) {
@@ -61,7 +124,7 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
   }
 
   if (!response.ok) {
-    throw new Error(data.message || 'Có lỗi xảy ra từ máy chủ.');
+    throw new ApiError(response.status, data.message || 'Có lỗi xảy ra từ máy chủ.');
   }
 
   return data;

@@ -6,6 +6,9 @@ declare global {
       user?: {
         id: string;
         role: string;
+        tokenType?: string;
+        iat?: number;
+        exp?: number;
       };
     }
   }

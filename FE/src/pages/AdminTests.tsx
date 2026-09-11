@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
-import { API_BASE_URL, fetchApi } from '../lib/api';
+import { fetchApi } from '../lib/api';
 import { PlusCircle, FileText, CheckCircle, Loader2, Edit, Unlink } from 'lucide-react';
 
 export default function AdminTests() {
@@ -220,11 +220,10 @@ export default function AdminTests() {
     formData.append('file', file);
     setImporting(true);
     try {
-      const token = localStorage.getItem('token');
-      const response = await fetch(`${API_BASE_URL}/admin/tests/${createdTestId}/questions/import-excel`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: formData });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'Không thể import Excel.');
+      // Qua fetchApi để được tự refresh token khi 401 (fetch thô sẽ 401 cứng).
+      const data = await fetchApi(`/admin/tests/${createdTestId}/questions/import-excel`, { method: 'POST', body: formData });
       alert(`Đã import ${data.data?.imported || 0} câu hỏi từ Excel.`);
+      loadTestQuestions(createdTestId);
     } catch (error: any) { alert(error.message || 'Không thể import Excel.'); }
     finally { event.target.value = ''; setImporting(false); }
   };

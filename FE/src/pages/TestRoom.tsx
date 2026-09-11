@@ -69,7 +69,10 @@ export default function TestRoom() {
   useEffect(() => { answersRef.current = answers; }, [answers]);
   useEffect(() => { cheatCountRef.current = cheatCount; }, [cheatCount]);
 
-  const draftKey = `toeic-draft-${testId}`;
+  // Draft theo attemptId (thi lại cùng testId không hiện đáp án kỳ trước).
+  // Key cũ `toeic-draft-${testId}` chỉ dùng để migrate 1 lần (có check attemptId), sai là xóa.
+  const legacyDraftKey = `toeic-draft-${testId}`;
+  const draftKeyFor = (id: string) => `toeic-draft-attempt-${id}`;
 
   // --- 1. KHỞI TẠO PHÒNG THI (MOUNT) ---
   useEffect(() => {
@@ -103,10 +106,29 @@ export default function TestRoom() {
         deadlineAtRef.current = deadlineMs;
         const initialTime = Math.max(0, Math.floor((deadlineMs - (Date.now() - skew)) / 1000));
         let restoredAnswers = (attempt.answers || []).filter((answer: AnswerState) => answer.selectedOption);
+        const attemptDraftKey = draftKeyFor(attempt.id);
         try {
-          const draft = JSON.parse(localStorage.getItem(draftKey) || '{}');
-          if (Array.isArray(draft.answers) && draft.answers.length > restoredAnswers.length) restoredAnswers = draft.answers;
-          if (Array.isArray(draft.savedQuestionIds)) setSavedQuestionIds(draft.savedQuestionIds);
+          // Ưu tiên draft của đúng attempt hiện tại; draft lạ (kỳ thi trước) thì bỏ.
+          const rawNew = localStorage.getItem(attemptDraftKey);
+          const rawLegacy = localStorage.getItem(legacyDraftKey);
+          let draft: any = {};
+          if (rawNew) {
+            draft = JSON.parse(rawNew);
+          } else if (rawLegacy) {
+            const legacy = JSON.parse(rawLegacy);
+            if (legacy && legacy.attemptId === attempt.id) {
+              draft = legacy;
+              // Migrate sang key mới rồi xóa key cũ.
+              localStorage.setItem(attemptDraftKey, rawLegacy);
+            }
+            localStorage.removeItem(legacyDraftKey);
+          }
+          if (draft && draft.attemptId && draft.attemptId !== attempt.id) {
+            // Draft của lượt khác lọt vào: bỏ, không đè đáp án server.
+          } else {
+            if (Array.isArray(draft.answers) && draft.answers.length > restoredAnswers.length) restoredAnswers = draft.answers;
+            if (Array.isArray(draft.savedQuestionIds)) setSavedQuestionIds(draft.savedQuestionIds);
+          }
           // Không phục hồi timeLeft từ draft: đồng hồ duy nhất là deadlineAt của server.
         } catch { /* Ignore a corrupted offline draft and use server state. */ }
         setTimeLeft(initialTime);
@@ -167,7 +189,9 @@ export default function TestRoom() {
         method: 'POST',
         body: JSON.stringify({
           answers: answersRef.current,
-          cheatCount: cheatCountRef.current
+          // Gửi cả 2 key để khớp sync (cheatWarningCount) lẫn submit (cheatCount) của BE.
+          cheatCount: cheatCountRef.current,
+          cheatWarningCount: cheatCountRef.current,
         })
       });
 
@@ -175,16 +199,20 @@ export default function TestRoom() {
         if (res.data?.isLate) alert('Bài đã hết giờ nhưng vẫn nộp kịp trong thời gian ân hạn của hệ thống.');
         setShowSubmitModal(false);
         navigate(`/tests/review/${attemptId}`);
-        localStorage.removeItem(draftKey);
+        localStorage.removeItem(draftKeyFor(attemptId));
+        localStorage.removeItem(legacyDraftKey);
       } else {
         throw new Error(res.message);
       }
     } catch (err: any) {
-      const expired = /hết giờ|quá hạn|expired/i.test(err.message || '');
+      const expired = /hết giờ|quá hạn|expired/i.test(err.message || '') || err?.status === 410;
       if (expired || autoSubmit) {
         alert('Bài thi đã hết giờ theo giờ hệ thống. Lượt thi này đã được đóng.');
         navigate('/tests');
-        localStorage.removeItem(draftKey);
+        if (attemptId) {
+          localStorage.removeItem(draftKeyFor(attemptId));
+          localStorage.removeItem(legacyDraftKey);
+        }
         return;
       }
       alert(err.message || 'Lỗi trong quá trình nộp bài.');
@@ -210,10 +238,15 @@ export default function TestRoom() {
   }, [loading, attemptId, submitting]);
 
   useEffect(() => {
-    if (!testId || !attemptId || submitting) return;
+    if (!attemptId || submitting) return;
     // Chỉ lưu đáp án + cheat + saved; KHÔNG lưu timeLeft (giờ do server quản lý).
-    localStorage.setItem(draftKey, JSON.stringify({ answers, cheatCount, savedQuestionIds, updatedAt: Date.now() }));
-  }, [answers, cheatCount, savedQuestionIds, testId, attemptId, submitting]);
+    try {
+      localStorage.setItem(
+        draftKeyFor(attemptId),
+        JSON.stringify({ attemptId, answers, cheatCount, savedQuestionIds, updatedAt: Date.now() }),
+      );
+    } catch { /* quota đầy: bỏ qua, server autosave vẫn giữ bài */ }
+  }, [answers, cheatCount, savedQuestionIds, attemptId, submitting]);
 
   useEffect(() => {
     if (!attemptId || submitting) return;
@@ -251,6 +284,11 @@ export default function TestRoom() {
           answers: answersRef.current
         })
       }).then((res) => {
+        // Đồng bộ deadline từ server (chống lệch đồng hồ), rồi mới suy giờ hiển thị.
+        if (res?.deadlineAt) {
+          const ms = new Date(res.deadlineAt).getTime();
+          if (Number.isFinite(ms)) deadlineAtRef.current = ms;
+        }
         // Server hết giờ hoặc cheat vượt ngưỡng -> nộp ngay, không chờ timer.
         if (res?.forceSubmit) void handleSubmit(true);
         else if (typeof res?.serverRemaining === 'number') {
@@ -442,7 +480,9 @@ export default function TestRoom() {
                       </button>
                       <div className="space-y-3">
                         {parsedOptions.map((optionText, optIdx) => {
-                          const letterMatch = optionText.match(/^\s*\(?([A-D])[\.\):\-]/) || optionText.match(/^\s*([A-D])/);
+                          // Strict: chỉ nhận prefix "A. "/"(B)"..., không đoán từ chữ đầu
+                          // ("Despite..." không phải đáp án A — fallback theo vị trí).
+                          const letterMatch = optionText.match(/^\s*\(?([A-D])[\.\):\-]/);
                           const letter = letterMatch ? letterMatch[1] : String.fromCharCode(65 + optIdx);
                           const isSelected = getSelectedOption(q.id) === letter;
                           return (

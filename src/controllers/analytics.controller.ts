@@ -12,13 +12,13 @@ export const AnalyticsController = {
         return res.status(401).json({ success: false, message: 'Unauthorized' });
       }
 
-      // Lấy tất cả các lần thi đã nộp của user
+      // Lấy tất cả các lần thi đã nộp của user (mốc submittedAt để khớp dashboard/streak)
       const attempts = await prisma.testAttempt.findMany({
         where: {
           userId: userId,
           status: AttemptStatus.SUBMITTED,
         },
-        orderBy: { startedAt: 'asc' },
+        orderBy: { submittedAt: 'asc' },
       });
 
       const totalTestsTaken = attempts.length;
@@ -32,15 +32,17 @@ export const AnalyticsController = {
       }
 
       const scores = attempts.map((attempt) => attempt.totalScore || 0);
-      const highestScore = Math.max(...scores);
+      const highestScore = scores.length ? Math.max(...scores) : 0;
       const totalScore = scores.reduce((acc: number, cur: number) => acc + cur, 0);
-      const averageScore = Math.round(totalScore / totalTestsTaken);
+      const averageScore = totalTestsTaken ? Math.round(totalScore / totalTestsTaken) : 0;
 
       // Lịch sử điểm số theo thời gian (dùng vẽ biểu đồ đường xu hướng)
-      const scoreHistory = attempts.map((attempt) => ({
-        date: attempt.startedAt,
-        score: attempt.totalScore || 0,
-      }));
+      const scoreHistory = attempts
+        .filter((attempt) => attempt.submittedAt)
+        .map((attempt) => ({
+          date: attempt.submittedAt as Date,
+          score: attempt.totalScore || 0,
+        }));
 
       return res.status(200).json({
         success: true,
@@ -153,7 +155,8 @@ export const AnalyticsController = {
 
   // 3. Sổ tay câu sai: gom các câu từng trả lời sai qua mọi lượt đã nộp.
   // resolved = lần gặp gần nhất trả lời ĐÚNG (tự tính từ lịch sử, không cần bảng phụ).
-  // Query: ?status=all|unresolved|resolved&part=1..7&search=&limit=100
+  // Gồm cả câu bỏ trống (blank lúc nộp chấm isCorrect=false nên vẫn lọt vào sổ).
+  // Query: ?status=all|unresolved|resolved&part=1..7&search=&limit=100&offset=0
   getMistakes: async (req: Request, res: Response) => {
     try {
       const userId = req.user?.id as string;
@@ -163,15 +166,20 @@ export const AnalyticsController = {
 
       const status = typeof req.query.status === 'string' ? req.query.status : 'unresolved';
       const part = Number(req.query.part) || 0;
-      const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+      const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 200) : '';
       const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+      const offset = Math.min(10000, Math.max(0, Number(req.query.offset) || 0));
+
+      // Gộp part + search trong cùng 1 filter question (spread 2 lần sẽ ghi đè nhau làm mất lọc Part).
+      const questionFilter: { partNumber?: number; questionText?: { contains: string; mode: 'insensitive' } } = {};
+      if (part >= 1 && part <= 7) questionFilter.partNumber = part;
+      if (search) questionFilter.questionText = { contains: search, mode: 'insensitive' };
 
       const answers = await prisma.attemptAnswer.findMany({
         where: {
           attempt: { userId, status: AttemptStatus.SUBMITTED },
           isCorrect: { not: null },
-          ...(part >= 1 && part <= 7 ? { question: { partNumber: part } } : {}),
-          ...(search ? { question: { questionText: { contains: search, mode: 'insensitive' } } } : {}),
+          ...(Object.keys(questionFilter).length ? { question: questionFilter } : {}),
         },
         include: {
           question: {
@@ -244,17 +252,29 @@ export const AnalyticsController = {
         resolved: all.filter((m) => m.resolved).length,
       };
 
-      const filtered = all
+      const sorted = all
         .filter((m) => (status === 'resolved' ? m.resolved : status === 'all' ? true : !m.resolved))
         .sort((a, b) => {
           // Câu chưa vững sai nhiều lên trước; câu đã vững xếp theo mới nhất.
           if (a.resolved !== b.resolved) return a.resolved ? 1 : -1;
           if (!a.resolved) return b.wrongCount - a.wrongCount;
           return new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime();
-        })
-        .slice(0, limit);
+        });
+      const paged = sorted.slice(offset, offset + limit);
 
-      return res.status(200).json({ success: true, data: { mistakes: filtered, summary } });
+      return res.status(200).json({
+        success: true,
+        data: {
+          mistakes: paged,
+          summary,
+          pagination: {
+            limit,
+            offset,
+            hasMore: offset + limit < sorted.length,
+            nextOffset: offset + limit < sorted.length ? offset + limit : null,
+          },
+        },
+      });
     } catch (error: any) {
       console.error('[Mistakes Error]:', error);
       return res.status(500).json({ success: false, message: 'Lỗi server khi tải sổ tay câu sai.' });
@@ -284,10 +304,17 @@ export const AnalyticsController = {
         }),
       ]);
 
-      const scores = attempts.map((a) => a.totalScore || 0);
+      const scores = attempts
+        .filter((a) => typeof a.totalScore === 'number')
+        .map((a) => a.totalScore as number);
       const best = scores.length ? Math.max(...scores) : 0;
+      const now = new Date();
+      // Chỉ lượt có submittedAt mới streak (loại submittedAt null để khỏi tạo streak giả bằng now).
       const { longestStreak } = computeStreak(
-        attempts.map((a) => ({ startedAt: a.submittedAt ?? new Date(), submittedAt: a.submittedAt })),
+        attempts
+          .filter((a) => a.submittedAt)
+          .map((a) => ({ startedAt: a.submittedAt as Date, submittedAt: a.submittedAt, status: 'SUBMITTED' as const })),
+        now,
       );
 
       // Số câu "đã vững": từng sai nhưng lần gặp gần nhất đúng.
@@ -311,7 +338,8 @@ export const AnalyticsController = {
       });
       const isNightOwl = attempts.some((a) => {
         if (!a.submittedAt) return false;
-        const h = new Date(a.submittedAt).getHours();
+        // Giờ VN (UTC+7), không dùng giờ local server (UTC) kẻo lệch badge quanh nửa đêm.
+        const h = new Date(new Date(a.submittedAt).getTime() + 7 * 60 * 60 * 1000).getUTCHours();
         return h >= 22 || h < 5;
       });
 
@@ -330,7 +358,8 @@ export const AnalyticsController = {
         { id: 'night-owl', name: 'Cú đêm', description: 'Nộp bài sau 22h', category: 'Thử thách', icon: 'moon', target: 1, progress: isNightOwl ? 1 : 0 },
       ];
 
-      const achievements = defs.map((d) => ({ ...d, progress: Math.min(d.progress, d.target), unlocked: d.progress >= d.target }));
+      // Giữ progress thật (không Math.min) để FE thấy số thật; FE tự cap thanh tiến độ bằng min().
+      const achievements = defs.map((d) => ({ ...d, unlocked: d.progress >= d.target }));
       return res.status(200).json({
         success: true,
         data: {

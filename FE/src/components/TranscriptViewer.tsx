@@ -16,24 +16,50 @@ export default function TranscriptViewer({ groupId }: TranscriptViewerProps) {
   });
   const audioRef = useRef<HTMLAudioElement | null>(null);
 
+  // Chuyển trang/đổi đoạn: dừng audio cũ để không phát nền.
   useEffect(() => {
+    return () => {
+      try { audioRef.current?.pause(); } catch { /* bỏ qua */ }
+    };
+  }, [groupId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    // Đổi đoạn thì dừng audio + reset trạng thái phát.
+    try { audioRef.current?.pause(); } catch { /* bỏ qua */ }
+    setIsPlaying(false);
+    setActiveIndex(-1);
     const loadTranscript = async () => {
       try {
         const res = await fetchApi(`/question-groups/${groupId}/transcript`);
+        if (cancelled) return;
         if (res.success || res.status === 'success') {
           setData(res.data);
-          const savedUnclear = JSON.parse(localStorage.getItem(`transcript-unclear-${groupId}`) || '[]');
-          setUnclearLines(savedUnclear);
-          const history = JSON.parse(localStorage.getItem('transcript-history') || '[]');
-          localStorage.setItem('transcript-history', JSON.stringify([...new Set([...history, groupId])]));
+          try {
+            const savedUnclear = JSON.parse(localStorage.getItem(`transcript-unclear-${groupId}`) || '[]');
+            setUnclearLines(Array.isArray(savedUnclear) ? savedUnclear : []);
+          } catch { setUnclearLines([]); }
+          try {
+            const history = JSON.parse(localStorage.getItem('transcript-history') || '[]');
+            // Chặn quota: chỉ giữ 50 đoạn gần nhất.
+            const next = [...new Set([...(Array.isArray(history) ? history : []), groupId])].slice(-50);
+            localStorage.setItem('transcript-history', JSON.stringify(next));
+          } catch { /* quota đầy: bỏ qua, không chặn xem transcript */ }
         }
       } catch (err) {
-        console.error('Lỗi tải transcript:', err);
+        if (!cancelled) console.error('Lỗi tải transcript:', err);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
-    if (groupId) loadTranscript();
+    if (groupId) {
+      setLoading(true);
+      loadTranscript();
+    }
+    return () => {
+      cancelled = true;
+      try { audioRef.current?.pause(); } catch { /* bỏ qua */ }
+    };
   }, [groupId]);
 
   const togglePlay = () => {

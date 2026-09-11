@@ -21,6 +21,10 @@ router.use('/vocab', vocabRoutes);
 router.use('/admin/question-groups', questionGroupRoutes);
 router.use('/admin/questions', questionRoutes);
 router.use('/admin/vocab-topics', vocabTopicRoutes);
+// Học viên: GET /api/dashboard/student (chuẩn) + giữ /api/admin/dashboard/student
+// tương thích FE cũ. Admin: GET /api/admin/dashboard/stats (admin.route).
+// dashboardRoutes chỉ có /student nên không nuốt /stats của adminRoutes.
+router.use('/dashboard', dashboardRoutes);
 router.use('/admin/dashboard', dashboardRoutes);
 router.use('/admin', adminRoutes);
 router.use('/users/analytics', analyticsRoutes);

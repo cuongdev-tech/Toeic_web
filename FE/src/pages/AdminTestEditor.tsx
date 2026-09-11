@@ -166,6 +166,7 @@ export default function AdminTestEditor() {
   const [partNumber, setPartNumber] = useState(3);
   const [passageText, setPassageText] = useState('');
   const [audioUrl, setAudioUrl] = useState('');
+  const [imageUrlInput, setImageUrlInput] = useState('');
   const [transcriptInput, setTranscriptInput] = useState('');
 
   // Trạng thái sửa inline
@@ -211,6 +212,7 @@ export default function AdminTestEditor() {
           partNumber: Number(partNumber),
           passageText: [6, 7].includes(Number(partNumber)) ? passageText : null,
           audioUrl: [3, 4].includes(Number(partNumber)) ? audioUrl : null,
+          imageUrl: Number(partNumber) === 1 ? (imageUrlInput.trim() || null) : null,
           transcript: parsedTranscript
         })
       });
@@ -219,6 +221,7 @@ export default function AdminTestEditor() {
         alert('Tạo nhóm câu hỏi thành công!');
         setPassageText('');
         setAudioUrl('');
+        setImageUrlInput('');
         setTranscriptInput('');
         loadTestData();
       }
@@ -309,7 +312,8 @@ export default function AdminTestEditor() {
         passageText: groupDraft.passageText?.trim() || null,
         audioUrl: groupDraft.audioUrl?.trim() || null,
         imageUrl: groupDraft.imageUrl?.trim() || null,
-        ...(groupDraft.transcriptText?.trim() ? { transcript } : { transcript: [] }),
+        // Ô transcript để trống = giữ nguyên bản cũ, không ghi đè [] làm mất transcript.
+        ...(groupDraft.transcriptText?.trim() ? { transcript } : {}),
       }),
     });
     setEditingGroupId(null);
@@ -327,12 +331,15 @@ export default function AdminTestEditor() {
     if (!file) return;
     const formData = new FormData();
     formData.append(field, file);
-    const token = localStorage.getItem('token');
-    const response = await fetch(`${API_BASE_URL}/admin/question-groups/${groupId}/media`, { method: 'POST', headers: token ? { Authorization: `Bearer ${token}` } : {}, body: formData });
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.message || 'Không thể upload media.');
-    loadTestData();
-    event.target.value = '';
+    try {
+      // Qua fetchApi (FormData) để được tự refresh token khi 401.
+      await fetchApi(`/admin/question-groups/${groupId}/media`, { method: 'POST', body: formData });
+      loadTestData();
+    } catch (e: any) {
+      alert(e?.message || 'Không thể upload media.');
+    } finally {
+      event.target.value = '';
+    }
   };
 
   const handleMediaDelete = async (groupId: string, field: 'audioUrl' | 'imageUrl') => {
@@ -439,7 +446,7 @@ export default function AdminTestEditor() {
 
           <div className="flex items-end">
             <span className="text-xs text-primary-600 font-medium bg-primary-50 p-3 rounded-xl w-full text-center">
-              {([3, 4].includes(partNumber)) ? '🎧 Part nghe: Yêu cầu Link Audio & Transcript' : ([6, 7].includes(partNumber)) ? '📖 Part đọc: Yêu cầu Đoạn văn (Passage)' : '📝 Part câu hỏi đơn'}
+              {partNumber === 1 ? '🖼️ Part 1: Yêu cầu Hình ảnh (Image)' : ([3, 4].includes(partNumber)) ? '🎧 Part nghe: Yêu cầu Link Audio & Transcript' : ([6, 7].includes(partNumber)) ? '📖 Part đọc: Yêu cầu Đoạn văn (Passage)' : '📝 Part câu hỏi đơn'}
             </span>
           </div>
         </div>
@@ -453,6 +460,20 @@ export default function AdminTestEditor() {
               placeholder="https://example.com/audio.mp3"
               value={audioUrl}
               onChange={(e) => setAudioUrl(e.target.value)}
+              className="input"
+            />
+          </div>
+        )}
+
+        {/* Hiện ô nhập Image nếu là Part 1 (mô tả tranh) */}
+        {partNumber === 1 && (
+          <div>
+            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Đường dẫn Image URL (Part 1)</label>
+            <input
+              type="text"
+              placeholder="https://example.com/image.jpg"
+              value={imageUrlInput}
+              onChange={(e) => setImageUrlInput(e.target.value)}
               className="input"
             />
           </div>

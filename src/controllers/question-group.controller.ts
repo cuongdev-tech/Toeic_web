@@ -1,24 +1,40 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
+import { validatePartNumber, validateTranscript } from '../utils/exam-validation';
+
+function fail(res: Response, log: unknown): void {
+  console.error(log);
+  res.status(500).json({ success: false, message: 'Không thể xử lý yêu cầu lúc này.' });
+}
 
 export const QuestionGroupController = {
   // 1. Tạo mới Group (Ví dụ: 1 bài nghe đoạn hội thoại Part 3)
   createGroup: async (req: Request, res: Response) => {
     try {
-      const { title, partNumber, audioUrl, imageUrl, passageText, transcript } = req.body;
+      const { title, testId, partNumber, audioUrl, imageUrl, passageText, transcript } = req.body;
 
-      if (!partNumber) {
-        return res.status(400).json({ success: false, message: 'partNumber là bắt buộc.' });
+      const part = validatePartNumber(partNumber);
+      if (!part.ok) {
+        return res.status(400).json({ success: false, message: part.message });
+      }
+      const parsedTranscript = validateTranscript(transcript ?? null);
+      if (!parsedTranscript.ok) {
+        return res.status(400).json({ success: false, message: parsedTranscript.message });
+      }
+      if (testId) {
+        const test = await prisma.test.findUnique({ where: { id: String(testId) }, select: { id: true } });
+        if (!test) return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
       }
 
       const newGroup = await prisma.questionGroup.create({
         data: {
-          title,
-          partNumber: Number(partNumber),
-          audioUrl,
-          imageUrl,
-          passageText,
-          transcript: transcript ? transcript : null, // JSONB cho Interactive Transcript
+          title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : null,
+          testId: testId ? String(testId) : null,
+          partNumber: part.part,
+          audioUrl: audioUrl ? String(audioUrl) : null,
+          imageUrl: imageUrl ? String(imageUrl) : null,
+          passageText: passageText ? String(passageText) : null,
+          transcript: parsedTranscript.transcript,
         },
       });
 
@@ -28,15 +44,24 @@ export const QuestionGroupController = {
         data: newGroup,
       });
     } catch (error: any) {
-      return res.status(500).json({ success: false, message: error.message });
+      if (error?.code === 'P2003') {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
+      }
+      fail(res, `Lỗi createGroup: ${error?.message}`);
     }
   },
 
   // 2. Lấy danh sách Group (Có hỗ trợ filter theo Part)
   getAllGroups: async (req: Request, res: Response) => {
     try {
-      const { part } = req.query;
-      const whereCondition = part ? { partNumber: Number(part) } : {};
+      const { part, testId } = req.query;
+      const whereCondition: Record<string, unknown> = {};
+      if (part !== undefined) {
+        const parsed = validatePartNumber(part);
+        if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
+        whereCondition.partNumber = parsed.part;
+      }
+      if (testId) whereCondition.testId = String(testId);
 
       const groups = await prisma.questionGroup.findMany({
         where: whereCondition,
@@ -48,7 +73,7 @@ export const QuestionGroupController = {
 
       return res.status(200).json({ success: true, data: groups });
     } catch (error: any) {
-      return res.status(500).json({ success: false, message: error.message });
+      fail(res, `Lỗi getAllGroups: ${error?.message}`);
     }
   },
 
@@ -69,7 +94,7 @@ export const QuestionGroupController = {
 
       return res.status(200).json({ success: true, data: group });
     } catch (error: any) {
-      return res.status(500).json({ success: false, message: error.message });
+      fail(res, `Lỗi getGroupById: ${error?.message}`);
     }
   },
 
@@ -79,18 +104,29 @@ export const QuestionGroupController = {
       const { id } = req.params;
       const { title, partNumber, audioUrl, imageUrl, passageText, transcript, testId } = req.body;
       const data: Record<string, unknown> = {};
-      if (title !== undefined) data.title = title || null;
-      if (partNumber !== undefined) data.partNumber = Number(partNumber);
+      if (title !== undefined) data.title = (typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : null);
+      if (partNumber !== undefined) {
+        const parsed = validatePartNumber(partNumber);
+        if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
+        data.partNumber = parsed.part;
+      }
       if (audioUrl !== undefined) data.audioUrl = audioUrl || null;
       if (imageUrl !== undefined) data.imageUrl = imageUrl || null;
       if (passageText !== undefined) data.passageText = passageText || null;
       if (transcript !== undefined) {
-        if (!Array.isArray(transcript)) {
-          return res.status(400).json({ success: false, message: 'transcript phải là mảng.' });
-        }
-        data.transcript = transcript;
+        const parsed = validateTranscript(transcript);
+        if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
+        data.transcript = parsed.transcript;
       }
-      if (testId !== undefined) data.testId = testId ? String(testId) : null;
+      if (testId !== undefined) {
+        if (testId) {
+          const test = await prisma.test.findUnique({ where: { id: String(testId) }, select: { id: true } });
+          if (!test) return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
+          data.testId = String(testId);
+        } else {
+          data.testId = null;
+        }
+      }
 
       const updatedGroup = await prisma.questionGroup.update({
         where: { id: id as string },
@@ -99,18 +135,38 @@ export const QuestionGroupController = {
 
       return res.status(200).json({ success: true, message: 'Cập nhật thành công', data: updatedGroup });
     } catch (error: any) {
-      return res.status(500).json({ success: false, message: error.message });
+      if (error?.code === 'P2025') {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy Group.' });
+      }
+      if (error?.code === 'P2003') {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
+      }
+      fail(res, `Lỗi updateGroup: ${error?.message}`);
     }
   },
 
-  // 5. Xóa Group
+  // 5. Xóa Group (FK Restrict: còn câu hỏi thì chặn 409 thay vì để lại câu mồ côi mất ngữ cảnh)
   deleteGroup: async (req: Request, res: Response) => {
     try {
       const { id } = req.params;
+      const questionCount = await prisma.question.count({ where: { groupId: id as string } });
+      if (questionCount > 0 && req.query.force !== 'true') {
+        return res.status(409).json({
+          success: false,
+          message: `Nhóm còn ${questionCount} câu hỏi. Xóa nhóm sẽ làm các câu mất audio/đoạn văn. Chuyển câu sang nhóm khác hoặc thêm ?force=true để xóa buộc (câu hỏi được giữ lại, gỡ khỏi nhóm).`,
+          data: { questionCount },
+        });
+      }
+      if (questionCount > 0) {
+        await prisma.question.updateMany({ where: { groupId: id as string }, data: { groupId: null } });
+      }
       await prisma.questionGroup.delete({ where: { id: id as string } });
       return res.status(200).json({ success: true, message: 'Xóa Group thành công' });
     } catch (error: any) {
-      return res.status(500).json({ success: false, message: error.message });
+      if (error?.code === 'P2025') {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy Group.' });
+      }
+      fail(res, `Lỗi deleteGroup: ${error?.message}`);
     }
   },
 };

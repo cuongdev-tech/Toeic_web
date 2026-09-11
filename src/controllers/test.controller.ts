@@ -114,20 +114,23 @@ export class TestController {
       // Đã thêm ép kiểu (as string) triệt để tránh lỗi TypeScript
       const testId = req.params.id as string;
 
-      const test = await prisma.test.findUnique({
+      // findFirst vì cần lọc (id + status); findUnique chỉ nhận unique field sẽ crash 500.
+      // group.select loại transcript: transcript karaoke chỉ mở sau khi nộp (review), phòng thi chỉ cần audio/passage/ảnh.
+      const test = await prisma.test.findFirst({
         where: { id: testId, status: 'PUBLISHED' },
         include: {
-          questions: { 
-            orderBy: { orderIndex: 'asc' }, 
+          questions: {
+            orderBy: { orderIndex: 'asc' },
             include: {
-              question: { 
+              question: {
                 select: {
                   id: true,
                   questionText: true,
                   options: true,
+                  partNumber: true,
                   groupId: true,
                   // Tuyệt đối KHÔNG select correctAnswer
-                  group: true 
+                  group: { select: { audioUrl: true, imageUrl: true, passageText: true } }
                 }
               }
             }
@@ -156,8 +159,10 @@ export class TestController {
   }
 
   // 3. Bộ câu luyện theo Part cho học viên (chế độ luyện nhanh, chấm ngay ở client).
-  // Random bằng SQL để không load cả kho lên RAM. Trả kèm đáp án + giải thích
-  // vì đây là bài luyện (stakes thấp) — đề thi tính giờ vẫn giấu đáp án như cũ.
+  // Random bằng SQL để không load cả kho lên RAM.
+  // ĐÁNH ĐỔI CÓ CHỦ Ý: endpoint trả kèm đáp án + giải thích để FE chấm ngay từng câu
+  // (không gọi server mỗi câu). Chống cào kho bằng rate-limit + limit tối đa 20.
+  // Fix triệt để (chấm từng câu phía server) để dành phase FE vì đòi viết lại luồng Practice.
   // Query: ?part=1..7 (bắt buộc)&limit=10 (1-20)&difficulty=EASY|MEDIUM|HARD
   static async getPracticeSet(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -166,7 +171,8 @@ export class TestController {
         res.status(400).json({ status: 'error', success: false, message: 'part phải là số nguyên từ 1 đến 7.' });
         return;
       }
-      const limit = Math.min(20, Math.max(1, Number(req.query.limit) || 10));
+      const limitRaw = Number(req.query.limit);
+      const limit = Number.isFinite(limitRaw) ? Math.min(20, Math.max(1, Math.floor(limitRaw))) : 10;
       const difficulty = typeof req.query.difficulty === 'string' ? req.query.difficulty.toUpperCase() : '';
       if (difficulty && !['EASY', 'MEDIUM', 'HARD'].includes(difficulty)) {
         res.status(400).json({ status: 'error', success: false, message: 'difficulty không hợp lệ.' });

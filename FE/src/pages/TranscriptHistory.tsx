@@ -16,25 +16,40 @@ export default function TranscriptHistory() {
   const [testId, setTestId] = useState('');
   const navigate = useNavigate();
 
+  // Debounce điểm số 400ms để không spam API từng ký tự (status đổi là lọc ngay).
+  const [debouncedMin, setDebouncedMin] = useState('');
+  const [debouncedMax, setDebouncedMax] = useState('');
   useEffect(() => {
+    const t = setTimeout(() => {
+      setDebouncedMin(minScore.trim());
+      setDebouncedMax(maxScore.trim());
+    }, 400);
+    return () => clearTimeout(t);
+  }, [minScore, maxScore]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setLoading(true);
     const loadHistory = async () => {
       try {
         const params = new URLSearchParams();
         if (status) params.set('status', status);
-        if (minScore) params.set('minScore', minScore);
-        if (maxScore) params.set('maxScore', maxScore);
+        if (debouncedMin) params.set('minScore', debouncedMin);
+        if (debouncedMax) params.set('maxScore', debouncedMax);
         const res = await fetchApi(`/tests/attempts/my-history?${params.toString()}`);
+        if (cancelled) return;
         if (res.success || res.status === 'success') {
           setAttempts(res.data?.attempts || []);
         }
       } catch (error) {
-        console.error('Lỗi tải lịch sử thi:', error);
+        if (!cancelled) console.error('Lỗi tải lịch sử thi:', error);
       } finally {
-        setLoading(false);
+        if (!cancelled) setLoading(false);
       }
     };
     loadHistory();
-  }, [status, minScore, maxScore]);
+    return () => { cancelled = true; };
+  }, [status, debouncedMin, debouncedMax]);
 
   // Lọc theo đề ở client (danh sách đề suy từ chính lịch sử đã tải).
   const testOptions = useMemo(() => {

@@ -37,10 +37,34 @@ function PageFallback() {
   );
 }
 
+function isTokenUsable(): boolean {
+  const token = localStorage.getItem('token');
+  if (!token) return false;
+  // Guard UX: loại token hết hạn ở client (BE vẫn verify thật bằng JWT + isActive).
+  try {
+    const payload = JSON.parse(atob(token.split('.')[1] || ''));
+    if (payload?.exp && Date.now() / 1000 > payload.exp) {
+      localStorage.removeItem('token');
+      return false;
+    }
+  } catch { /* token lạ: để BE từ chối, không chặn cứng ở đây */ }
+  return true;
+}
+
+function NotFound() {
+  return (
+    <div className="page page-md py-20 text-center">
+      <p className="text-5xl font-extrabold text-slate-200">404</p>
+      <h1 className="text-xl font-bold text-slate-900 mt-2">Không tìm thấy trang</h1>
+      <p className="text-sm text-slate-500 mt-1">Địa chỉ bạn truy cập không tồn tại.</p>
+      <a href="/" className="inline-block mt-6 text-sm font-semibold text-primary-600 hover:underline">Về trang chủ</a>
+    </div>
+  );
+}
+
 // Simple PrivateRoute wrapper
 const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
-  const token = localStorage.getItem('token');
-  if (!token) {
+  if (!isTokenUsable()) {
     return <Navigate to="/login" replace />;
   }
   return <>{children}</>;
@@ -58,8 +82,7 @@ function getStoredUser(): { role?: string; isAdmin?: boolean } | null {
 
 // Chặn học viên truy cập trang quản trị (BE vẫn bảo vệ bằng isAdmin, đây là lớp UX)
 const AdminRoute = ({ children }: { children: React.ReactNode }) => {
-  const token = localStorage.getItem('token');
-  if (!token) {
+  if (!isTokenUsable()) {
     return <Navigate to="/login" replace />;
   }
   const user = getStoredUser();
@@ -72,8 +95,7 @@ const AdminRoute = ({ children }: { children: React.ReactNode }) => {
 
 // Trang chủ: khách xem landing, đã login thì vào thẳng app theo vai trò.
 function HomeRoute() {
-  const token = localStorage.getItem('token');
-  if (token) {
+  if (isTokenUsable()) {
     const user = getStoredUser();
     const isAdmin = user?.role === 'ADMIN' || user?.isAdmin === true;
     return <Navigate to={isAdmin ? "/dashboard" : "/tests"} replace />;
@@ -83,8 +105,7 @@ function HomeRoute() {
 
 // Simple PublicRoute wrapper (prevents logged in users from seeing login)
 const PublicRoute = ({ children }: { children: React.ReactNode }) => {
-  const token = localStorage.getItem('token');
-  if (token) {
+  if (isTokenUsable()) {
     const user = getStoredUser();
     const isAdmin = user?.role === 'ADMIN' || user?.isAdmin === true;
     return <Navigate to={isAdmin ? "/dashboard" : "/tests"} replace />;
@@ -220,14 +241,15 @@ export default function App() {
             <Route path="/admin/vocab" element={<AdminRoute><AdminVocab /></AdminRoute>} />
             <Route path="/admin/audit-logs" element={<AdminRoute><AdminAuditLogs /></AdminRoute>} />
             <Route path="/admin/tests/:testId/preview" element={<AdminRoute><AdminTestPreview /></AdminRoute>} />
-            <Route 
-              path="/dashboard" 
+            <Route
+              path="/dashboard"
               element={
                 <AdminRoute>
                   <AdminDashboard />
                 </AdminRoute>
-              } 
+              }
             />
+            <Route path="*" element={<NotFound />} />
           </Routes>
           </Suspense>
         </main>

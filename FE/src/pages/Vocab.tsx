@@ -9,8 +9,9 @@ export default function Vocab() {
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<'flashcard' | 'list' | 'explore'>('flashcard');
   
-  // Search & Filter state
+  // Search & Filter state (search debounce 300ms để không spam GET /vocab từng ký tự)
   const [searchQuery, setSearchQuery] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedLevel, setSelectedLevel] = useState('');
   const [dueOnly, setDueOnly] = useState(true);
 
@@ -25,7 +26,12 @@ export default function Vocab() {
   const [submitting, setSubmitting] = useState(false);
   const [importing, setImporting] = useState(false);
 
-  const loadVocabs = async () => {
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
+    return () => clearTimeout(t);
+  }, [searchQuery]);
+
+  const loadVocabs = async (signal?: AbortSignal) => {
     try {
       const pending = JSON.parse(localStorage.getItem('toeic-pending-vocab') || '[]');
       if (pending.length) {
@@ -37,17 +43,18 @@ export default function Vocab() {
       }
       let queryStr = '';
       const params = new URLSearchParams();
-      if (searchQuery) params.append('search', searchQuery);
+      if (debouncedSearch) params.append('search', debouncedSearch);
       if (selectedLevel !== '') params.append('level', selectedLevel);
       if (dueOnly && tab === 'flashcard') params.append('due', 'true');
       if (params.toString()) queryStr = `?${params.toString()}`;
 
-      const res = await fetchApi(`/vocab${queryStr}`);
+      const res = await fetchApi(`/vocab${queryStr}`, signal ? { signal } : {});
       if (res.success || res.status === 'success') {
         setVocabs(res.data?.vocabs || []);
         setCurrentIndex(0);
       }
-    } catch (error) {
+    } catch (error: any) {
+      if (error?.name === 'AbortError') return;
       console.error('Lỗi tải từ vựng:', error);
     } finally {
       setLoading(false);
@@ -55,8 +62,11 @@ export default function Vocab() {
   };
 
   useEffect(() => {
-    loadVocabs();
-  }, [searchQuery, selectedLevel, dueOnly, tab]);
+    const controller = new AbortController();
+    loadVocabs(controller.signal);
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [debouncedSearch, selectedLevel, dueOnly, tab]);
 
   const exportCsv = () => {
     const csv = ['word,meaning,status,nextReviewDate', ...vocabs.map((v) => [v.word, v.meaning, v.status, v.nextReviewDate].map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))].join('\n');

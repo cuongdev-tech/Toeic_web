@@ -80,7 +80,9 @@ export default function StudentDashboard() {
   const [newUnlocks, setNewUnlocks] = useState<{ id: string; name: string; description: string }[]>([]);
 
   useEffect(() => {
-    fetchApi('/admin/dashboard/student')
+    // Endpoint chuẩn /dashboard/student (giữ tương thích /admin/dashboard/student ở BE).
+    fetchApi('/dashboard/student')
+      .catch(() => fetchApi('/admin/dashboard/student'))
       .then((response) => setData(response.data))
       .catch(() => navigate('/login'))
       .finally(() => setLoading(false));
@@ -236,10 +238,7 @@ export default function StudentDashboard() {
               <h2 className="font-bold text-slate-900 mb-4">Bài đang làm dở</h2>
               <div className="space-y-3">
                 {data.inProgress.map((attempt) => (
-                  <div key={attempt.id} className="bg-white rounded-inner p-4 flex items-center justify-between gap-4">
-                    <div><p className="font-semibold text-slate-900">{attempt.test.title}</p><p className="text-sm text-slate-500">Còn {Math.ceil(attempt.timeRemaining / 60)} phút</p></div>
-                    <button onClick={() => navigate(`/tests/${attempt.test.id}/room`)} className="btn-primary px-4 py-2"><Play className="w-4 h-4" /> Tiếp tục</button>
-                  </div>
+                  <InProgressRow key={attempt.id} attempt={attempt} onContinue={() => navigate(`/tests/${attempt.test.id}/room`)} />
                 ))}
               </div>
             </section>
@@ -256,7 +255,7 @@ export default function StudentDashboard() {
 
           <section className="card">
             <h2 className="font-bold text-slate-900 mb-4">Bài thi gần đây</h2>
-            <div className="divide-y divide-slate-100">{data.recentAttempts.map((attempt) => <div key={attempt.id} className="py-4 flex items-center justify-between gap-4"><div><p className="font-medium text-slate-900">{attempt.test.title}</p><p className="text-xs text-slate-500 flex items-center gap-1 mt-1"><Clock className="w-3 h-3" /> {new Date(attempt.startedAt).toLocaleDateString('vi-VN')}</p></div><div className="text-right"><p className="font-bold text-primary-600">{attempt.status === 'SUBMITTED' ? `${attempt.totalScore}/990` : 'Đang làm'}</p>{attempt.status === 'SUBMITTED' && <Link to={`/tests/review/${attempt.id}`} className="text-xs text-primary-600">Xem kết quả</Link>}</div></div>)}</div>
+            <div className="divide-y divide-slate-100">{data.recentAttempts.map((attempt) => <div key={attempt.id} className="py-4 flex items-center justify-between gap-4"><div><p className="font-medium text-slate-900">{attempt.test.title}</p><p className="text-xs text-slate-500 flex items-center gap-1 mt-1"><Clock className="w-3 h-3" /> {new Date(attempt.submittedAt || attempt.startedAt).toLocaleDateString('vi-VN')}</p></div><div className="text-right"><p className="font-bold text-primary-600">{attempt.status === 'SUBMITTED' ? `${attempt.totalScore}/990` : attempt.status === 'ABANDONED' ? 'Đã hủy' : 'Đang làm'}</p>{attempt.status === 'SUBMITTED' && <Link to={`/tests/review/${attempt.id}`} className="text-xs text-primary-600">Xem kết quả</Link>}{attempt.status === 'IN_PROGRESS' && <button onClick={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room`)} className="block text-xs text-primary-600">Tiếp tục</button>}</div></div>)}</div>
           </section>
         </div>
 
@@ -301,6 +300,31 @@ export default function StudentDashboard() {
           ))}
         </div>
       )}
+    </div>
+  );
+}
+
+/** Đếm ngược realtime cho bài đang dở (deadline server là nguồn sự thật, timeRemaining chỉ fallback). */
+function InProgressRow({ attempt, onContinue }: { attempt: any; onContinue: () => void }) {
+  const computeLeft = () => {
+    if (attempt.deadlineAt) {
+      const ms = new Date(attempt.deadlineAt).getTime() - Date.now();
+      return Math.max(0, Math.floor(ms / 1000));
+    }
+    return Math.max(0, Number(attempt.timeRemaining) || 0);
+  };
+  const [left, setLeft] = useState(computeLeft);
+  useEffect(() => {
+    setLeft(computeLeft());
+    const t = setInterval(() => setLeft(computeLeft()), 1000);
+    return () => clearInterval(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [attempt.id, attempt.deadlineAt]);
+  const label = left <= 0 ? 'Đã hết giờ' : `Còn ${Math.floor(left / 60)} phút ${String(left % 60).padStart(2, '0')}`;
+  return (
+    <div className="bg-white rounded-inner p-4 flex items-center justify-between gap-4">
+      <div><p className="font-semibold text-slate-900">{attempt.test?.title || 'Đề thi'}</p><p className="text-sm text-slate-500" aria-live="polite">{label}</p></div>
+      <button onClick={onContinue} disabled={left <= 0} className="btn-primary px-4 py-2 disabled:opacity-50"><Play className="w-4 h-4" /> {left <= 0 ? 'Hết giờ' : 'Tiếp tục'}</button>
     </div>
   );
 }

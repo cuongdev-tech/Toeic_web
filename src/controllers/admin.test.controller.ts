@@ -1,6 +1,41 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
 import XLSX from 'xlsx';
+import {
+  MAX_EXPLANATION,
+  MAX_QUESTION_TEXT,
+  normalizeOption,
+  validateDifficulty,
+  validateOptions,
+  validatePartNumber,
+  validateTags,
+  validateTranscript,
+} from '../utils/exam-validation';
+
+function fail(res: Response, log: unknown, message = 'Không thể xử lý yêu cầu lúc này.'): void {
+  console.error(log);
+  res.status(500).json({ success: false, message });
+}
+
+/** Tạo link câu hỏi vào đề với orderIndex tiếp theo; retry khi race trùng order (unique testId+orderIndex). */
+export async function linkQuestionToTest(testId: string, questionId: string, attempts = 3): Promise<void> {
+  for (let i = 0; i < attempts; i++) {
+    const last = await prisma.testQuestion.findFirst({
+      where: { testId },
+      orderBy: { orderIndex: 'desc' },
+      select: { orderIndex: true },
+    });
+    try {
+      await prisma.testQuestion.create({
+        data: { testId, questionId, orderIndex: (last?.orderIndex || 0) + 1 },
+      });
+      return;
+    } catch (e: any) {
+      if (e?.code === 'P2002' && i < attempts - 1) continue; // race với admin khác -> đọc lại max và thử lại
+      throw e;
+    }
+  }
+}
 
 export const AdminTestController = {
   // 1. Lấy chi tiết đề thi và danh sách các nhóm câu hỏi
@@ -46,7 +81,7 @@ const orderedLinks = await prisma.testQuestion.findMany({
         },
       });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      fail(res, `Lỗi getTestDetails: ${error?.message}`);
     }
   },
 
@@ -55,26 +90,45 @@ const orderedLinks = await prisma.testQuestion.findMany({
     try {
       const { testId, partNumber, title, passageText, audioUrl, imageUrl, transcript } = req.body;
 
-      if (!testId || !partNumber) {
-        res.status(400).json({ success: false, message: 'Thiếu thông tin testId hoặc partNumber.' });
+      if (!testId) {
+        res.status(400).json({ success: false, message: 'Thiếu thông tin testId.' });
+        return;
+      }
+      const part = validatePartNumber(partNumber);
+      if (!part.ok) {
+        res.status(400).json({ success: false, message: part.message });
+        return;
+      }
+      const parsedTranscript = validateTranscript(transcript ?? []);
+      if (!parsedTranscript.ok) {
+        res.status(400).json({ success: false, message: parsedTranscript.message });
+        return;
+      }
+      const test = await prisma.test.findUnique({ where: { id: String(testId) }, select: { id: true } });
+      if (!test) {
+        res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
         return;
       }
 
       const newGroup = await prisma.questionGroup.create({
         data: {
           test: { connect: { id: String(testId) } },
-          title: typeof title === 'string' && title.trim() ? title.trim() : null,
-          partNumber: Number(partNumber),
-          passageText: passageText || null,
-          audioUrl: audioUrl || null,
-          imageUrl: imageUrl || null,
-          transcript: transcript || [] // Lưu mảng JSON transcript đồng bộ âm thanh
+          title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : null,
+          partNumber: part.part,
+          passageText: passageText ? String(passageText) : null,
+          audioUrl: audioUrl ? String(audioUrl) : null,
+          imageUrl: imageUrl ? String(imageUrl) : null,
+          transcript: parsedTranscript.transcript // Lưu mảng JSON transcript đồng bộ âm thanh
         }
       });
 
       res.status(201).json({ success: true, message: 'Tạo cụm câu hỏi thành công.', data: { group: newGroup } });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      if (error?.code === 'P2003') {
+        res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
+        return;
+      }
+      fail(res, `Lỗi createQuestionGroup: ${error?.message}`);
     }
   },
 
@@ -83,8 +137,36 @@ const orderedLinks = await prisma.testQuestion.findMany({
     try {
       const { groupId, partNumber, questionText, options, correctAnswer, explanation, difficulty, tags } = req.body;
 
-      if (!groupId || !questionText || !options || !correctAnswer) {
-        res.status(400).json({ success: false, message: 'Vui lòng điền đầy đủ thông tin câu hỏi.' });
+      if (!groupId) {
+        res.status(400).json({ success: false, message: 'Thiếu groupId.' });
+        return;
+      }
+      if (typeof questionText !== 'string' || !questionText.trim() || questionText.length > MAX_QUESTION_TEXT) {
+        res.status(400).json({ success: false, message: 'Vui lòng điền nội dung câu hỏi hợp lệ.' });
+        return;
+      }
+      const part = validatePartNumber(partNumber);
+      if (!part.ok) {
+        res.status(400).json({ success: false, message: part.message });
+        return;
+      }
+      const parsedOptions = validateOptions(options);
+      if (!parsedOptions.ok) {
+        res.status(400).json({ success: false, message: parsedOptions.message });
+        return;
+      }
+      const letter = normalizeOption(correctAnswer);
+      if (!letter || !parsedOptions.options.some((o) => o.id === letter)) {
+        res.status(400).json({ success: false, message: 'correctAnswer phải là A-D và nằm trong options.' });
+        return;
+      }
+      const parsedDifficulty = difficulty === undefined ? { ok: true as const, difficulty: 'MEDIUM' as const } : validateDifficulty(difficulty);
+      if (!parsedDifficulty.ok) {
+        res.status(400).json({ success: false, message: parsedDifficulty.message });
+        return;
+      }
+      if (explanation !== undefined && explanation !== null && (typeof explanation !== 'string' || explanation.length > MAX_EXPLANATION)) {
+        res.status(400).json({ success: false, message: 'Giải thích quá dài.' });
         return;
       }
 
@@ -96,34 +178,30 @@ const orderedLinks = await prisma.testQuestion.findMany({
         res.status(404).json({ success: false, message: 'Không tìm thấy nhóm câu hỏi.' });
         return;
       }
+      // Nhóm mồ côi (chưa gắn đề) thì từ chối rõ ràng thay vì tạo câu rồi im lặng bỏ link
+      if (!group.testId) {
+        res.status(400).json({ success: false, message: 'Nhóm chưa gắn vào đề thi nào. Hãy gắn nhóm vào đề trước.' });
+        return;
+      }
 
       const newQuestion = await prisma.question.create({
         data: {
           groupId: String(groupId),
-          partNumber: Number(partNumber),
-          questionText,
-          options, // Prisma tự động lưu mảng chuỗi options dưới dạng JSON
-          correctAnswer,
-          explanation: explanation || null,
-          difficulty: difficulty || 'MEDIUM',
-          tags: Array.isArray(tags) ? tags : [],
+          partNumber: part.part,
+          questionText: questionText.trim(),
+          options: parsedOptions.options,
+          correctAnswer: letter,
+          explanation: explanation ? String(explanation) : null,
+          difficulty: parsedDifficulty.difficulty,
+          tags: validateTags(tags),
         }
       });
 
-      const lastQuestion = await prisma.testQuestion.findFirst({
-        where: { testId: group.testId || '' },
-        orderBy: { orderIndex: 'desc' },
-        select: { orderIndex: true },
-      });
-      if (group.testId) {
-        await prisma.testQuestion.create({
-          data: { testId: group.testId, questionId: newQuestion.id, orderIndex: (lastQuestion?.orderIndex || 0) + 1 },
-        });
-      }
+      await linkQuestionToTest(group.testId, newQuestion.id);
 
       res.status(201).json({ success: true, message: 'Thêm câu hỏi thành công.', data: { question: newQuestion } });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      fail(res, `Lỗi createQuestion: ${error?.message}`);
     }
   }
   ,
@@ -144,13 +222,24 @@ const orderedLinks = await prisma.testQuestion.findMany({
         return;
       }
 
-      await prisma.$transaction(questionIds.map((questionId: string, index: number) => prisma.testQuestion.update({
-        where: { testId_questionId: { testId, questionId } },
-        data: { orderIndex: index + 1 },
-      })));
+      // Đổi thứ tự an toàn với unique(testId, orderIndex): đi qua giá trị tạm âm rồi mới chốt số cuối
+      await prisma.$transaction(async (tx) => {
+        for (let i = 0; i < questionIds.length; i++) {
+          await tx.testQuestion.update({
+            where: { testId_questionId: { testId, questionId: questionIds[i] as string } },
+            data: { orderIndex: -(i + 1) },
+          });
+        }
+        for (let i = 0; i < questionIds.length; i++) {
+          await tx.testQuestion.update({
+            where: { testId_questionId: { testId, questionId: questionIds[i] as string } },
+            data: { orderIndex: i + 1 },
+          });
+        }
+      });
       res.json({ success: true, message: 'Đã cập nhật thứ tự câu hỏi.' });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: 'Không thể sắp xếp câu hỏi.' });
+      fail(res, `Lỗi reorderQuestions: ${error?.message}`, 'Không thể sắp xếp câu hỏi.');
     }
   },
 
@@ -179,11 +268,11 @@ const orderedLinks = await prisma.testQuestion.findMany({
         })));
       });
       await prisma.auditLog.create({
-        data: { actorId: (req as any).user?.id ?? '', action: 'TEST_QUESTION_REMOVED', entity: 'TestQuestion', entityId: `${testId}:${questionId}`, metadata: { testId, questionId } },
-      }).catch(() => undefined);
+        data: { actorId: req.user!.id, action: 'TEST_QUESTION_REMOVED', entity: 'TestQuestion', entityId: `${testId}:${questionId}`, metadata: { testId, questionId } },
+      }).catch((auditError) => console.error(`[audit] TEST_QUESTION_REMOVED ${testId}:${questionId} không ghi được log:`, auditError));
       res.json({ success: true, message: 'Đã gỡ câu hỏi khỏi đề thi (vẫn giữ trong kho).' });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: 'Không thể gỡ câu hỏi khỏi đề.' });
+      fail(res, `Lỗi removeQuestionFromTest: ${error?.message}`, 'Không thể gỡ câu hỏi khỏi đề.');
     }
   },
 
@@ -249,6 +338,9 @@ const orderedLinks = await prisma.testQuestion.findMany({
       });
 
       const answeredStats = stats.filter((s) => s.answered > 0);
+      // Trung bình có trọng số (tổng đúng / tổng lượt trả lời), không phải trung bình cộng tỷ lệ từng câu
+      const totalAnswered = answeredStats.reduce((sum, s) => sum + s.answered, 0);
+      const totalCorrect = answeredStats.reduce((sum, s) => sum + s.correct, 0);
       res.json({
         success: true,
         data: {
@@ -257,9 +349,7 @@ const orderedLinks = await prisma.testQuestion.findMany({
           summary: {
             questions: stats.length,
             answeredQuestions: answeredStats.length,
-            avgAccuracy: answeredStats.length
-              ? Math.round(answeredStats.reduce((sum, s) => sum + (s.accuracy ?? 0), 0) / answeredStats.length)
-              : null,
+            avgAccuracy: totalAnswered ? Math.round((totalCorrect / totalAnswered) * 100) : null,
             hardest: [...answeredStats].sort((a, b) => (a.accuracy ?? 0) - (b.accuracy ?? 0)).slice(0, 3),
             easiest: [...answeredStats].sort((a, b) => (b.accuracy ?? 100) - (a.accuracy ?? 100)).slice(0, 3),
           },
@@ -267,7 +357,7 @@ const orderedLinks = await prisma.testQuestion.findMany({
         },
       });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: 'Không thể tải phân tích câu hỏi.' });
+      fail(res, `Lỗi getQuestionStats: ${error?.message}`, 'Không thể tải phân tích câu hỏi.');
     }
   },
 
@@ -278,32 +368,103 @@ const orderedLinks = await prisma.testQuestion.findMany({
       const file = req.file;
       if (!test || !file) { res.status(400).json({ success: false, message: 'Thiếu đề thi hoặc file Excel.' }); return; }
       const workbook = XLSX.read(file.buffer, { type: 'buffer' });
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(workbook.Sheets[workbook.SheetNames[0]]);
-      const ALLOWED_DIFFICULTY = new Set(['EASY', 'MEDIUM', 'HARD']);
-      let imported = 0;
-      for (const row of rows) {
+      const sheet = workbook.Sheets[workbook.SheetNames[0]];
+      if (!sheet) { res.status(400).json({ success: false, message: 'File Excel không có sheet nào.' }); return; }
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+      if (rows.length === 0) { res.status(400).json({ success: false, message: 'File Excel không có dòng nào.' }); return; }
+      if (rows.length > 500) { res.status(400).json({ success: false, message: 'File tối đa 500 câu mỗi lần import.' }); return; }
+
+      // Validate TOÀN BỘ trước khi ghi dòng nào (tránh import dở dang 49/50 dòng khi lỗi ở dòng 50)
+      type PreparedRow = {
+        index: number;
+        questionText: string;
+        part: number;
+        options: Array<{ id: string; text: string }>;
+        correctAnswer: string;
+        explanation: string | null;
+        difficulty: 'EASY' | 'MEDIUM' | 'HARD';
+        tags: string[];
+        groupId: string | null;
+      };
+      const prepared: PreparedRow[] = [];
+      const errors: Array<{ row: number; message: string }> = [];
+      // Cache group đã kiểm tra để không query N lần
+      const groupCache = new Map<string, boolean>();
+      for (let i = 0; i < rows.length; i++) {
+        const rowNumber = i + 2; // +1 header, +1 vì Excel đếm từ 1
+        const row = rows[i];
         const questionText = String(row.questionText || '').trim();
-        const correctAnswer = String(row.correctAnswer || '').trim().toUpperCase();
-        if (!questionText || !['A', 'B', 'C', 'D'].includes(correctAnswer)) continue;
+        const letter = normalizeOption(row.correctAnswer);
+        if (!questionText) { errors.push({ row: rowNumber, message: 'Thiếu questionText.' }); continue; }
+        if (questionText.length > MAX_QUESTION_TEXT) { errors.push({ row: rowNumber, message: 'questionText quá dài.' }); continue; }
+        if (!letter) { errors.push({ row: rowNumber, message: 'correctAnswer phải là A-D.' }); continue; }
+        const part = validatePartNumber(row.partNumber);
+        if (!part.ok) { errors.push({ row: rowNumber, message: part.message }); continue; }
         // Chuẩn hóa options về dạng mảng chuỗi "A. ...", "B. ..." để FE render đồng nhất
         const rawOptions = [row.optionA, row.optionB, row.optionC, row.optionD];
         const letters = ['A', 'B', 'C', 'D'];
-        const options = rawOptions.map((opt, idx) => {
+        const stringOptions = rawOptions.map((opt, idx) => {
           const text = String(opt ?? '').trim().replace(/^[A-D][\.\):\-]\s*/, '');
           return `${letters[idx]}. ${text}`;
         });
-        if (options.some((opt) => opt.length <= 3)) continue;
-        const difficulty = ALLOWED_DIFFICULTY.has(String(row.difficulty)) ? String(row.difficulty) as 'EASY' | 'MEDIUM' | 'HARD' : 'MEDIUM';
-        await prisma.$transaction(async (tx) => {
-          const question = await tx.question.create({ data: { questionText, partNumber: Number(row.partNumber) || 1, options, correctAnswer, explanation: row.explanation ? String(row.explanation) : null, difficulty, tags: String(row.tags || '').split('|').map((tag) => tag.trim()).filter(Boolean), groupId: row.groupId ? String(row.groupId) : null } });
-          const last = await tx.testQuestion.findFirst({ where: { testId }, orderBy: { orderIndex: 'desc' }, select: { orderIndex: true } });
-          await tx.testQuestion.create({ data: { testId, questionId: question.id, orderIndex: (last?.orderIndex || 0) + 1 } });
+        if (stringOptions.some((opt) => opt.length <= 3)) { errors.push({ row: rowNumber, message: 'Thiếu nội dung option A/B/C/D.' }); continue; }
+        const parsedOptions = validateOptions(stringOptions.map((s) => {
+          const id = s.charAt(0);
+          return { id, text: s.slice(1).replace(/^[\s.\):\-]+/, '').trim() };
+        }));
+        if (!parsedOptions.ok || !parsedOptions.options.some((o) => o.id === letter)) {
+          errors.push({ row: rowNumber, message: 'options/correctAnswer không khớp.' }); continue;
+        }
+        // difficulty không phân biệt hoa thường, lạ -> 400 rõ ràng thay vì im lặng thành MEDIUM
+        const parsedDifficulty = validateDifficulty(row.difficulty === undefined || row.difficulty === '' ? 'MEDIUM' : row.difficulty);
+        if (!parsedDifficulty.ok) { errors.push({ row: rowNumber, message: `difficulty "${row.difficulty}" không hợp lệ (EASY/MEDIUM/HARD).` }); continue; }
+        let groupId: string | null = null;
+        if (row.groupId) {
+          groupId = String(row.groupId);
+          let belongs = groupCache.get(groupId);
+          if (belongs === undefined) {
+            const group = await prisma.questionGroup.findUnique({ where: { id: groupId }, select: { testId: true } });
+            belongs = !!group && group.testId === testId;
+            groupCache.set(groupId, belongs);
+          }
+          if (!belongs) { errors.push({ row: rowNumber, message: 'groupId không thuộc đề thi này.' }); continue; }
+        }
+        prepared.push({
+          index: i,
+          questionText,
+          part: part.part,
+          options: parsedOptions.options,
+          correctAnswer: letter,
+          explanation: row.explanation ? String(row.explanation).slice(0, MAX_EXPLANATION) : null,
+          difficulty: parsedDifficulty.difficulty,
+          tags: validateTags(String(row.tags || '').split('|')),
+          groupId,
         });
+      }
+      if (errors.length) {
+        res.status(400).json({ success: false, message: `Có ${errors.length} dòng lỗi, chưa import dòng nào.`, data: { errors: errors.slice(0, 20), errorCount: errors.length } });
+        return;
+      }
+      let imported = 0;
+      for (const item of prepared) {
+        const question = await prisma.question.create({
+          data: {
+            questionText: item.questionText,
+            partNumber: item.part,
+            options: item.options,
+            correctAnswer: item.correctAnswer,
+            explanation: item.explanation,
+            difficulty: item.difficulty,
+            tags: item.tags,
+            groupId: item.groupId,
+          },
+        });
+        await linkQuestionToTest(testId, question.id);
         imported += 1;
       }
       res.status(201).json({ success: true, data: { imported } });
-    } catch {
-      res.status(400).json({ success: false, message: 'File Excel không hợp lệ.' });
+    } catch (error: any) {
+      fail(res, `Lỗi importQuestionsFromExcel: ${error?.message}`, 'File Excel không hợp lệ.');
     }
   }
 };

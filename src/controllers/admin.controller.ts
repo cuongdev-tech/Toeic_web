@@ -4,19 +4,39 @@ import crypto from 'node:crypto';
 import { prisma } from '../config/prisma';
 import { AttemptStatus, Role } from '@prisma/client';
 import { computeStreak } from '../utils/streak';
+import {
+  MAX_EXPLANATION,
+  MAX_QUESTION_TEXT,
+  normalizeOption,
+  validateDifficulty,
+  validateDuration,
+  validateOptions,
+  validatePartNumber,
+  validateTags,
+} from '../utils/exam-validation';
+
+function fail(res: Response, log: unknown, message = 'Không thể xử lý yêu cầu lúc này.'): void {
+  console.error(log);
+  res.status(500).json({ success: false, message });
+}
 
 export const createTest = async (req: Request, res: Response) => {
   try {
     const { title, description, duration } = req.body;
-    if (!title) {
-      return res.status(400).json({ success: false, message: 'Tiêu đề đề thi là bắt buộc' });
+    const trimmedTitle = typeof title === 'string' ? title.trim() : '';
+    if (!trimmedTitle || trimmedTitle.length > 200) {
+      return res.status(400).json({ success: false, message: 'Tiêu đề đề thi bắt buộc, tối đa 200 ký tự.' });
+    }
+    const parsedDuration = validateDuration(duration ?? 120);
+    if (!parsedDuration.ok) {
+      return res.status(400).json({ success: false, message: parsedDuration.message });
     }
 
     const test = await prisma.test.create({
       data: {
-        title,
-        description: description || '',
-        duration: Number(duration) || 120,
+        title: trimmedTitle,
+        description: typeof description === 'string' ? description.slice(0, 2000) : '',
+        duration: parsedDuration.duration,
       }
     });
 
@@ -26,8 +46,7 @@ export const createTest = async (req: Request, res: Response) => {
       data: { test }
     });
   } catch (error: any) {
-    console.error('Lỗi tạo đề thi:', error);
-    return res.status(500).json({ success: false, message: error.message });
+    fail(res, `Lỗi tạo đề thi: ${error?.message}`);
   }
 };
 
@@ -41,8 +60,21 @@ export const addQuestionToTest = async (req: Request, res: Response) => {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi' });
     }
 
-    if (!questionText || !correctAnswer || !Array.isArray(options)) {
-      return res.status(400).json({ success: false, message: 'Thiếu nội dung, đáp án hoặc lựa chọn câu hỏi' });
+    if (typeof questionText !== 'string' || !questionText.trim() || questionText.length > MAX_QUESTION_TEXT) {
+      return res.status(400).json({ success: false, message: 'Thiếu nội dung câu hỏi hợp lệ.' });
+    }
+    const part = validatePartNumber(partNumber);
+    if (!part.ok) return res.status(400).json({ success: false, message: part.message });
+    const parsedOptions = validateOptions(options);
+    if (!parsedOptions.ok) return res.status(400).json({ success: false, message: parsedOptions.message });
+    const letter = normalizeOption(correctAnswer);
+    if (!letter || !parsedOptions.options.some((o) => o.id === letter)) {
+      return res.status(400).json({ success: false, message: 'correctAnswer phải là A-D và nằm trong options.' });
+    }
+    const parsedDifficulty = difficulty === undefined ? { ok: true as const, difficulty: 'MEDIUM' as const } : validateDifficulty(difficulty);
+    if (!parsedDifficulty.ok) return res.status(400).json({ success: false, message: parsedDifficulty.message });
+    if (explanation !== undefined && explanation !== null && (typeof explanation !== 'string' || explanation.length > MAX_EXPLANATION)) {
+      return res.status(400).json({ success: false, message: 'Giải thích quá dài.' });
     }
 
     if (groupId) {
@@ -54,13 +86,13 @@ export const addQuestionToTest = async (req: Request, res: Response) => {
       const createdQuestion = await tx.question.create({
         data: {
           groupId: groupId ? String(groupId) : null,
-          partNumber: Number(partNumber) || 1,
-          questionText,
-          options,
-          correctAnswer,
-          explanation: explanation || null,
-          difficulty: difficulty || 'MEDIUM',
-          tags: Array.isArray(tags) ? tags : [],
+          partNumber: part.part,
+          questionText: questionText.trim(),
+          options: parsedOptions.options,
+          correctAnswer: letter,
+          explanation: explanation ? String(explanation) : null,
+          difficulty: parsedDifficulty.difficulty,
+          tags: validateTags(tags),
         }
       });
 
@@ -69,46 +101,55 @@ export const addQuestionToTest = async (req: Request, res: Response) => {
         orderBy: { orderIndex: 'desc' },
         select: { orderIndex: true },
       });
-      await tx.testQuestion.create({
-        data: {
-          testId,
-          questionId: createdQuestion.id,
-          orderIndex: (lastQuestion?.orderIndex || 0) + 1,
-        },
-      });
+      try {
+        await tx.testQuestion.create({
+          data: {
+            testId,
+            questionId: createdQuestion.id,
+            orderIndex: (lastQuestion?.orderIndex || 0) + 1,
+          },
+        });
+      } catch (e: any) {
+        // Race hiếm trong transaction: thử lại 1 lần với max mới
+        if (e?.code !== 'P2002') throw e;
+        const retry = await tx.testQuestion.findFirst({ where: { testId }, orderBy: { orderIndex: 'desc' }, select: { orderIndex: true } });
+        await tx.testQuestion.create({
+          data: { testId, questionId: createdQuestion.id, orderIndex: (retry?.orderIndex || 0) + 1 },
+        });
+      }
       return createdQuestion;
     });
-
     return res.status(201).json({
       success: true,
       message: 'Thêm câu hỏi thành công',
       data: { question }
     });
   } catch (error: any) {
-    console.error('Lỗi thêm câu hỏi:', error);
-    return res.status(500).json({ success: false, message: error.message });
+    fail(res, `Lỗi thêm câu hỏi: ${error?.message}`);
   }
 };
 
 export const getAdminStats = async (req: Request, res: Response) => {
   try {
-    const [totalStudents, activeStudents, totalTests, totalAttempts, submittedAttempts, scoreAggregate, allAttempts, wrongAnswers, perTestStats] = await Promise.all([
+    const [totalStudents, activeStudents, totalTests, publishedTests, totalAttempts, submittedAttempts, scoreAggregate, submittedDates, wrongAnswers, perTestStats] = await Promise.all([
       prisma.user.count({
         where: { role: Role.STUDENT },
       }),
       prisma.user.count({ where: { role: Role.STUDENT, isActive: true } }),
       prisma.test.count(),
+      prisma.test.count({ where: { status: 'PUBLISHED' } }),
       prisma.testAttempt.count(),
       prisma.testAttempt.count({ where: { status: 'SUBMITTED' } }),
-      prisma.testAttempt.aggregate({ where: { status: 'SUBMITTED' }, _avg: { totalScore: true } }),
+      prisma.testAttempt.aggregate({ where: { status: 'SUBMITTED', totalScore: { not: null } }, _avg: { totalScore: true } }),
+      // Chart + student/admin khớp nhau: chỉ lượt ĐÃ NỘP, mốc submittedAt (startedAt là lúc mở đề).
       prisma.testAttempt.findMany({
-        select: {
-          startedAt: true,
-        },
+        where: { status: 'SUBMITTED', submittedAt: { not: null } },
+        select: { submittedAt: true },
       }),
+      // Chỉ tính câu sai trên lượt đã nộp (loại autosave IN_PROGRESS), gồm cả câu bỏ trống (isCorrect=false).
       prisma.attemptAnswer.groupBy({
         by: ['questionId'],
-        where: { isCorrect: false },
+        where: { attempt: { status: 'SUBMITTED' }, isCorrect: false },
         _count: { questionId: true },
         orderBy: { _count: { questionId: 'desc' } },
         take: 5,
@@ -127,29 +168,42 @@ export const getAdminStats = async (req: Request, res: Response) => {
     ]);
 
     const wrongQuestionIds = wrongAnswers.map((item) => item.questionId);
-    const wrongQuestions = await prisma.question.findMany({ where: { id: { in: wrongQuestionIds } }, select: { id: true, questionText: true, partNumber: true } });
+    const wrongQuestions = wrongQuestionIds.length
+      ? await prisma.question.findMany({ where: { id: { in: wrongQuestionIds } }, select: { id: true, questionText: true, partNumber: true } })
+      : [];
     const wrongQuestionMap = new Map(wrongQuestions.map((question) => [question.id, question]));
 
-    // Tạo template 7 ngày gần nhất (YYYY-MM-DD)
-    const last7DaysTemplate = Array.from({ length: 7 }).map((_, i) => {
-      const d = new Date();
-      d.setDate(d.getDate() - (6 - i));
-      return d.toISOString().split('T')[0];
+    // Template 7 ngày VN (UTC+7) để khớp streak/weeklyProgress phía học viên.
+    const now = new Date();
+    const todayVn = Math.floor((now.getTime() + 7 * 60 * 60 * 1000) / 86400000);
+    const last7DaysTemplate = Array.from({ length: 7 }, (_, i) => {
+      const dayNum = todayVn - (6 - i);
+      const start = new Date(dayNum * 86400000 - 7 * 60 * 60 * 1000);
+      const shifted = new Date(start.getTime() + 7 * 60 * 60 * 1000);
+      const y = shifted.getUTCFullYear();
+      const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(shifted.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
     });
 
-    // Lọc và đếm số lượt thi trong 7 ngày qua bằng JavaScript thuần (tránh lỗi SQL dialect)
-    const chartData = last7DaysTemplate.map((dateStr) => {
-      const count = allAttempts.filter((att) => {
-        if (!att.startedAt) return false;
-        const attDate = new Date(att.startedAt).toISOString().split('T')[0];
-        return attDate === dateStr;
-      }).length;
-
-      return {
-        date: dateStr,
-        count,
-      };
-    });
+    const toVnKey = (dt: Date): string => {
+      const shifted = new Date(dt.getTime() + 7 * 60 * 60 * 1000);
+      const y = shifted.getUTCFullYear();
+      const m = String(shifted.getUTCMonth() + 1).padStart(2, '0');
+      const d = String(shifted.getUTCDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    };
+    // Lọc và đếm lượt NỘP trong 7 ngày qua bằng JS thuần (tránh lỗi SQL dialect).
+    const countByDate = new Map<string, number>();
+    for (const att of submittedDates) {
+      if (!att.submittedAt) continue;
+      const key = toVnKey(new Date(att.submittedAt));
+      countByDate.set(key, (countByDate.get(key) ?? 0) + 1);
+    }
+    const chartData = last7DaysTemplate.map((dateStr) => ({
+      date: dateStr,
+      count: countByDate.get(dateStr) ?? 0,
+    }));
 
     return res.status(200).json({
       success: true,
@@ -158,7 +212,9 @@ export const getAdminStats = async (req: Request, res: Response) => {
         overview: {
           totalStudents,
           totalTests,
+          publishedTests,
           totalAttempts,
+          submittedAttempts,
           activeStudents,
           completionRate: totalAttempts ? Math.round((submittedAttempts / totalAttempts) * 100) : 0,
           averageScore: Math.round(scoreAggregate._avg.totalScore || 0),
@@ -182,12 +238,7 @@ export const getAdminStats = async (req: Request, res: Response) => {
       },
     });
   } catch (error: any) {
-    console.error('[Admin Dashboard Error]:', error);
-    return res.status(500).json({
-      success: false,
-      message: 'Lỗi server khi tính toán số liệu thống kê Admin.',
-      error: error.message,
-    });
+    fail(res, '[Admin Dashboard Error]', 'Lỗi server khi tính toán số liệu thống kê Admin.');
   }
 };
 
@@ -196,7 +247,7 @@ export const getAdminTests = async (_req: Request, res: Response) => {
     const tests = await prisma.test.findMany({ orderBy: { createdAt: 'desc' } });
     return res.status(200).json({ success: true, data: tests });
   } catch (error: any) {
-    return res.status(500).json({ success: false, message: error.message });
+    fail(res, `Lỗi getAdminTests: ${error?.message}`);
   }
 };
 
@@ -206,11 +257,25 @@ export const updateTestStatus = async (req: Request, res: Response) => {
     if (status !== 'DRAFT' && status !== 'PUBLISHED') {
       return res.status(400).json({ success: false, message: 'Trạng thái đề thi không hợp lệ.' });
     }
-    const test = await prisma.test.update({ where: { id: String(req.params.testId) }, data: { status } });
-    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: `TEST_${status}`, entity: 'Test', entityId: test.id, metadata: { status } } });
+    const testId = String(req.params.testId);
+    // Không cho publish đề rỗng (học viên sẽ thấy đề không có câu nào)
+    if (status === 'PUBLISHED') {
+      const questionCount = await prisma.testQuestion.count({ where: { testId } });
+      if (questionCount === 0) {
+        return res.status(400).json({ success: false, message: 'Đề thi chưa có câu hỏi, không thể xuất bản.' });
+      }
+    }
+    const test = await prisma.$transaction(async (tx) => {
+      const updated = await tx.test.update({ where: { id: testId }, data: { status } });
+      await tx.auditLog.create({ data: { actorId: req.user!.id, action: `TEST_${status}`, entity: 'Test', entityId: updated.id, metadata: { status } } });
+      return updated;
+    });
     return res.json({ success: true, data: { test } });
   } catch (error: any) {
-    return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
+    if (error?.code === 'P2025') {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
+    }
+    fail(res, `Lỗi updateTestStatus: ${error?.message}`);
   }
 };
 
@@ -296,43 +361,85 @@ export const getUserDetail = async (req: Request, res: Response) => {
   }
 };
 
-// Đặt lại mật khẩu cho học viên: admin tự nhập hoặc để hệ thống sinh mật khẩu tạm (trả 1 lần).
+// Đặt lại mật khẩu cho HỌC VIÊN: admin tự nhập hoặc để hệ thống sinh mật khẩu tạm (trả 1 lần).
+// Chặn: reset admin khác (leo thang), tự reset chính mình (phải qua đổi mật khẩu + currentPassword).
 export const resetUserPassword = async (req: Request, res: Response) => {
   try {
     const userId = String(req.params.userId);
-    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true } });
+    if (userId === req.user?.id) {
+      return res.status(400).json({ success: false, message: 'Không thể tự đặt lại mật khẩu qua API này. Hãy dùng chức năng đổi mật khẩu.' });
+    }
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
     if (!user) return res.status(404).json({ success: false, message: 'Không tìm thấy học viên.' });
+    if (user.role !== Role.STUDENT) {
+      return res.status(403).json({ success: false, message: 'Không thể đặt lại mật khẩu của quản trị viên qua API này.' });
+    }
 
     let tempPassword: string | null = null;
     let newPassword = typeof req.body.newPassword === 'string' ? req.body.newPassword : '';
     if (!newPassword) {
-      newPassword = `Tm${crypto.randomBytes(5).toString('hex')}`;
+      // 128-bit entropy, không prefix đoán được
+      newPassword = crypto.randomBytes(16).toString('hex');
       tempPassword = newPassword;
     }
-    if (newPassword.length < 8) {
-      return res.status(400).json({ success: false, message: 'Mật khẩu mới phải có ít nhất 8 ký tự.' });
+    if (newPassword.length < 8 || newPassword.length > 72) {
+      return res.status(400).json({ success: false, message: 'Mật khẩu mới phải từ 8 đến 72 ký tự.' });
     }
-    await prisma.user.update({ where: { id: userId }, data: { password: await bcrypt.hash(newPassword, 10) } });
-    await prisma.auditLog.create({
-      data: { actorId: req.user!.id, action: 'USER_PASSWORD_RESET', entity: 'User', entityId: userId },
-    });
+    const hashed = await bcrypt.hash(newPassword, 10);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data: { password: hashed, mustChangePassword: true } }),
+      // Vô hiệu phiên đăng nhập + link reset cũ của học viên
+      prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+      prisma.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: new Date() } }),
+      prisma.auditLog.create({
+        data: { actorId: req.user!.id, action: 'USER_PASSWORD_RESET', entity: 'User', entityId: userId },
+      }),
+    ]);
     return res.json({
       success: true,
       message: tempPassword ? 'Đã đặt lại mật khẩu. Hãy gửi mật khẩu tạm này cho học viên (chỉ hiện 1 lần).' : 'Đã đặt mật khẩu mới cho học viên.',
       data: tempPassword ? { tempPassword } : {},
     });
   } catch (error: any) {
+    if (error?.code === 'P2025') {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy học viên.' });
+    }
     return res.status(500).json({ success: false, message: 'Không thể đặt lại mật khẩu.' });
   }
 };
 
 export const updateUserStatus = async (req: Request, res: Response) => {
   try {
-    const user = await prisma.user.update({ where: { id: String(req.params.userId) }, data: { isActive: Boolean(req.body.isActive) }, select: { id: true, isActive: true } });
-    await prisma.auditLog.create({ data: { actorId: req.user!.id, action: user.isActive ? 'USER_UNBLOCKED' : 'USER_BLOCKED', entity: 'User', entityId: user.id, metadata: { isActive: user.isActive } } });
+    const userId = String(req.params.userId);
+    // Boolean strict: "false"/"0" string không được đảo thành true
+    if (req.body.isActive !== true && req.body.isActive !== false) {
+      return res.status(400).json({ success: false, message: 'Trạng thái không hợp lệ.' });
+    }
+    if (userId === req.user?.id) {
+      return res.status(400).json({ success: false, message: 'Không thể tự khóa/mở khóa chính mình.' });
+    }
+    const target = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, role: true } });
+    if (!target) return res.status(404).json({ success: false, message: 'Không tìm thấy học viên.' });
+    if (target.role !== Role.STUDENT) {
+      return res.status(403).json({ success: false, message: 'Không thể khóa/mở khóa tài khoản quản trị viên.' });
+    }
+    const isActive = req.body.isActive as boolean;
+    const ops: any[] = [
+      prisma.user.update({ where: { id: userId }, data: { isActive }, select: { id: true, isActive: true } }),
+      prisma.auditLog.create({ data: { actorId: req.user!.id, action: isActive ? 'USER_UNBLOCKED' : 'USER_BLOCKED', entity: 'User', entityId: userId, metadata: { isActive } } }),
+    ];
+    if (!isActive) {
+      // Khóa tài khoản thì đá mọi phiên đang đăng nhập ra
+      ops.splice(1, 0, prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }));
+    }
+    await prisma.$transaction(ops);
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, isActive: true } });
     return res.json({ success: true, data: { user } });
   } catch (error: any) {
-    return res.status(404).json({ success: false, message: 'Không tìm thấy học viên.' });
+    if (error?.code === 'P2025') {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy học viên.' });
+    }
+    return res.status(500).json({ success: false, message: 'Không thể cập nhật trạng thái.' });
   }
 };
 

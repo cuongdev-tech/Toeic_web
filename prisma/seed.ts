@@ -481,6 +481,11 @@ async function createTestWithContent(
 }
 
 async function main() {
+  // Guard prod: deleteMany({}) không where sẽ xóa sạch nếu chạy nhầm production.
+  // Chạy prod bắt buộc: NODE_ENV=production npx prisma db seed -- --confirm
+  if (process.env.NODE_ENV === 'production' && !process.argv.includes('--confirm')) {
+    throw new Error('Từ chối seed trên production khi thiếu cờ --confirm (tránh xóa nhầm dữ liệu thật).');
+  }
   console.log('Dang seed du lieu TOEIC thuc te (3 de rieng biet + tai khoan demo)...');
 
   // 1. Dọn bảng thi (giữ users/vocab; user demo bên dưới được tạo lại sạch).

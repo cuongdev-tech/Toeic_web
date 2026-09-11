@@ -10,12 +10,113 @@ import {
   resolveDeadline,
   serverTimeRemaining,
 } from '../utils/attempt-timing';
+import { MAX_ANSWERS_PER_SYNC, isListeningPart, normalizeOption } from '../utils/exam-validation';
+
+const UPSERT_CHUNK = 50;
+
+function fail(res: Response, log: unknown, message = 'Không thể xử lý yêu cầu lúc này.'): void {
+  console.error(log);
+  res.status(500).json({ success: false, message });
+}
+
+/** Payload đề thi cho phòng thi: có đáp án autosave, KHÔNG có correctAnswer/explanation/transcript. */
+async function buildExamPayload(testId: string, savedAnswers: Array<{ questionId: string; selectedOption: string | null }>) {
+  const links = await prisma.testQuestion.findMany({
+    where: { testId },
+    orderBy: { orderIndex: 'asc' },
+    include: {
+      question: {
+        select: {
+          id: true,
+          questionText: true,
+          options: true,
+          partNumber: true,
+          difficulty: true,
+          groupId: true,
+          group: { select: { audioUrl: true, imageUrl: true, passageText: true } },
+        },
+      },
+    },
+  });
+  return {
+    questions: links.map((link) => link.question),
+    answers: savedAnswers,
+  };
+}
+
+type NormalizedAnswer = { questionId: string; selectedOption: string | null };
+
+/**
+ * Chuẩn hóa + lọc đáp án client gửi:
+ * - selectedOption về A-D (trim/uppercase), null nếu bỏ trống
+ * - chữ cái lạ -> 400 (chặn pollute DB)
+ * - questionId không thuộc đề -> lặng lẽ bỏ (đề có thể bị admin sửa giữa giờ thi; không được chặn sync/submit vì đó)
+ */
+function normalizeAnswerInput(
+  raw: unknown,
+  validQuestionIds: Set<string>,
+): { ok: true; answers: NormalizedAnswer[] } | { ok: false; message: string } {
+  if (raw === undefined) return { ok: true, answers: [] };
+  if (!Array.isArray(raw)) return { ok: false, message: 'answers phải là mảng.' };
+  if (raw.length > MAX_ANSWERS_PER_SYNC) {
+    return { ok: false, message: `Tối đa ${MAX_ANSWERS_PER_SYNC} đáp án mỗi lần gửi.` };
+  }
+  const answers: NormalizedAnswer[] = [];
+  const seen = new Set<string>();
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') return { ok: false, message: 'Mỗi đáp án phải là {questionId, selectedOption}.' };
+    const { questionId, selectedOption } = item as { questionId?: unknown; selectedOption?: unknown };
+    if (typeof questionId !== 'string' || !questionId) {
+      return { ok: false, message: 'Mỗi đáp án cần questionId hợp lệ.' };
+    }
+    if (!validQuestionIds.has(questionId)) continue; // câu không còn trong đề -> bỏ, vẫn chấm phần còn lại
+    if (selectedOption === null || selectedOption === undefined || selectedOption === '') {
+      if (!seen.has(questionId)) {
+        seen.add(questionId);
+        answers.push({ questionId, selectedOption: null });
+      }
+      continue;
+    }
+    const letter = normalizeOption(selectedOption);
+    if (!letter) return { ok: false, message: 'selectedOption chỉ nhận A, B, C, D.' };
+    if (!seen.has(questionId)) {
+      seen.add(questionId);
+      answers.push({ questionId, selectedOption: letter });
+    }
+  }
+  return { ok: true, answers };
+}
+
+async function chunkedUpserts(
+  tx: Prisma.TransactionClient,
+  attemptId: string,
+  rows: Array<{ questionId: string; selectedOption: string | null; isCorrect?: boolean | null }>,
+  withCorrectness: boolean,
+): Promise<void> {
+  for (let i = 0; i < rows.length; i += UPSERT_CHUNK) {
+    const chunk = rows.slice(i, i + UPSERT_CHUNK);
+    await Promise.all(chunk.map((row) =>
+      tx.attemptAnswer.upsert({
+        where: { attemptId_questionId: { attemptId, questionId: row.questionId } },
+        update: withCorrectness
+          ? { selectedOption: row.selectedOption, isCorrect: row.isCorrect ?? null }
+          : { selectedOption: row.selectedOption },
+        create: {
+          attemptId,
+          questionId: row.questionId,
+          selectedOption: row.selectedOption,
+          ...(withCorrectness ? { isCorrect: row.isCorrect ?? null } : {}),
+        },
+      }),
+    ));
+  }
+}
 
 export const TestAttemptController = {
   startTest: async (req: Request, res: Response): Promise<void> => {
     try {
       const { testId } = req.body as { testId?: unknown };
-      
+
       const userId = req.user?.id;
 
       if (!userId) {
@@ -23,12 +124,18 @@ export const TestAttemptController = {
         return;
       }
 
-      const test = await prisma.test.findUnique({ where: { id: String(testId), status: 'PUBLISHED' } });
+      if (typeof testId !== 'string' || testId.trim().length === 0) {
+        res.status(400).json({ success: false, message: 'Thiếu testId!' });
+        return;
+      }
+
+      // findFirst vì cần lọc theo (id + status); findUnique chỉ nhận unique field sẽ crash 500.
+      const test = await prisma.test.findFirst({ where: { id: testId.trim(), status: 'PUBLISHED' } });
       if (!test) {
         res.status(404).json({ success: false, message: 'Không tìm thấy đề thi' });
         return;
       }
-      
+
       const activeAttempts = await prisma.testAttempt.findMany({
         where: { userId, status: AttemptStatus.IN_PROGRESS },
         include: { test: { select: { duration: true } }, answers: { select: { questionId: true, selectedOption: true } } },
@@ -55,6 +162,7 @@ export const TestAttemptController = {
         }
         const serverRemaining = Math.max(0, serverTimeRemaining(deadline, now));
         await prisma.testAttempt.update({ where: { id: existingAttempt.id }, data: { timeRemaining: serverRemaining } });
+        const exam = await buildExamPayload(existingAttempt.testId, existingAttempt.answers);
         res.status(200).json({
           success: true,
           data: {
@@ -65,22 +173,61 @@ export const TestAttemptController = {
             cheatWarningCount: existingAttempt.cheatWarningCount,
             answers: existingAttempt.answers,
             resumed: true,
+            test: { id: test.id, title: test.title, duration: test.duration, ...exam },
           },
         });
         return;
       }
 
+      // Đề rỗng thì không cho bắt đầu (publish đã yêu cầu >=1 câu, đây là lưới phòng thủ cho đề cũ)
+      const questionCount = await prisma.testQuestion.count({ where: { testId: test.id } });
+      if (questionCount === 0) {
+        res.status(400).json({ success: false, message: 'Đề thi chưa có câu hỏi.' });
+        return;
+      }
+
       const durationSec = test.duration * 60;
       const deadlineAt = new Date(Date.now() + durationSec * 1000);
-      const attempt = await prisma.testAttempt.create({
-        data: {
-          test: { connect: { id: String(testId) } },
-          user: { connect: { id: userId } },
-          timeRemaining: durationSec,
-          deadlineAt,
-          status: 'IN_PROGRESS'
+      let attempt;
+      try {
+        attempt = await prisma.testAttempt.create({
+          data: {
+            test: { connect: { id: String(testId) } },
+            user: { connect: { id: userId } },
+            timeRemaining: durationSec,
+            deadlineAt,
+            status: 'IN_PROGRESS'
+          }
+        });
+      } catch (e: any) {
+        // Race 2 tab bấm start cùng lúc: partial unique index chặn lượt thứ 2 -> resume lượt thắng
+        if (e?.code === 'P2002') {
+          const winner = await prisma.testAttempt.findFirst({
+            where: { userId, testId: test.id, status: AttemptStatus.IN_PROGRESS },
+            include: { answers: { select: { questionId: true, selectedOption: true } } },
+          });
+          if (winner) {
+            const winnerDeadline = winner.deadlineAt ? new Date(winner.deadlineAt) : deadlineAt;
+            const exam = await buildExamPayload(winner.testId, winner.answers);
+            res.status(200).json({
+              success: true,
+              data: {
+                id: winner.id,
+                timeRemaining: Math.max(0, serverTimeRemaining(winnerDeadline)),
+                deadlineAt: winnerDeadline.toISOString(),
+                serverTime: new Date().toISOString(),
+                cheatWarningCount: winner.cheatWarningCount,
+                answers: winner.answers,
+                resumed: true,
+                test: { id: test.id, title: test.title, duration: test.duration, ...exam },
+              },
+            });
+            return;
+          }
         }
-      });
+        throw e;
+      }
+      const exam = await buildExamPayload(test.id, []);
 
       res.status(200).json({
         success: true,
@@ -92,11 +239,11 @@ export const TestAttemptController = {
           cheatWarningCount: 0,
           answers: [],
           resumed: false,
+          test: { id: test.id, title: test.title, duration: test.duration, ...exam },
         },
       });
     } catch (e: any) {
-      console.error('Lỗi startTest:', e);
-      res.status(500).json({ success: false, message: e.message });
+      fail(res, `Lỗi startTest: ${e?.message}`);
     }
   },
 
@@ -108,6 +255,7 @@ export const TestAttemptController = {
         answers?: { questionId: string; selectedOption?: string | null }[];
       };
       const userId = req.user?.id;
+      // Gộp id+userId trong 1 query: vừa fix oracle 403/404, vừa không crash như findUnique + status
       const attempt = await prisma.testAttempt.findFirst({
         where: { id: attemptId, userId },
         include: { test: { select: { duration: true } } },
@@ -115,33 +263,14 @@ export const TestAttemptController = {
       if (!attempt) { res.status(404).json({ success: false, message: 'Không tìm thấy lượt làm bài' }); return; }
       if (attempt.status !== AttemptStatus.IN_PROGRESS) { res.status(409).json({ success: false, message: 'Lượt làm bài không còn hoạt động' }); return; }
 
-      // Đồng hồ server là nguồn sự thật: bỏ qua timeRemaining client gửi lên.
+      // Đồng hồ server là nguồn sự thật: hết giờ thì KHÔNG persist đáp án gửi muộn (bỏ qua timeRemaining client).
       const deadline = resolveDeadline(attempt, attempt.test.duration * 60);
       const serverRemaining = serverTimeRemaining(deadline);
-      const mergedCheat = mergeCheatCount(attempt.cheatWarningCount, cheatWarningCount);
-
-      const ops: Prisma.PrismaPromise<unknown>[] = [];
-      ops.push(prisma.testAttempt.update({
-        where: { id: attemptId },
-        data: {
-          timeRemaining: Math.max(0, serverRemaining),
-          cheatWarningCount: mergedCheat,
-        }
-      }));
-
-      if (Array.isArray(answers)) {
-        answers.forEach((ans) => {
-          ops.push(prisma.attemptAnswer.upsert({
-            where: { attemptId_questionId: { attemptId, questionId: ans.questionId } },
-            update: { selectedOption: ans.selectedOption },
-            create: { attemptId, questionId: ans.questionId, selectedOption: ans.selectedOption }
-          }));
-        });
-      }
-
-      await prisma.$transaction(ops);
-
       if (serverRemaining <= 0) {
+        await prisma.testAttempt.update({
+          where: { id: attemptId },
+          data: { timeRemaining: 0 },
+        });
         res.status(409).json({
           success: false,
           message: 'Bài thi đã hết giờ (tính theo giờ server)',
@@ -151,6 +280,28 @@ export const TestAttemptController = {
         });
         return;
       }
+
+      const mergedCheat = mergeCheatCount(attempt.cheatWarningCount, cheatWarningCount);
+
+      const linkRows = await prisma.testQuestion.findMany({
+        where: { testId: attempt.testId },
+        select: { questionId: true },
+      });
+      const validIds = new Set(linkRows.map((row) => row.questionId));
+      const normalized = normalizeAnswerInput(answers, validIds);
+      if (!normalized.ok) { res.status(400).json({ success: false, message: normalized.message }); return; }
+
+      await prisma.$transaction(async (tx) => {
+        await tx.testAttempt.update({
+          where: { id: attemptId },
+          data: {
+            timeRemaining: Math.max(0, serverRemaining),
+            cheatWarningCount: mergedCheat,
+          },
+        });
+        await chunkedUpserts(tx, attemptId, normalized.answers, false);
+      });
+
       res.status(200).json({
         success: true,
         message: 'Synced',
@@ -159,30 +310,45 @@ export const TestAttemptController = {
         // Đạt ngưỡng cheat -> FE tự nộp bài ngay thay vì chờ hết giờ.
         forceSubmit: mergedCheat >= CHEAT_FORCE_SUBMIT_THRESHOLD,
       });
-    } catch (e: any) { 
-      res.status(500).json({ success: false, message: e.message }); 
+    } catch (e: any) {
+      fail(res, `Lỗi syncAttempt: ${e?.message}`);
     }
   },
 
   submitTest: async (req: Request, res: Response): Promise<void> => {
     try {
       const attemptId = req.params.attemptId as string;
-      const { answers, cheatCount } = req.body as {
+      const { answers, cheatCount: cheatCountBody, cheatWarningCount: cheatWarningBody } = req.body as {
         answers?: { questionId: unknown; selectedOption?: unknown }[];
         cheatCount?: unknown;
+        cheatWarningCount?: unknown;
       };
-
-      const attempt = await prisma.testAttempt.findUnique({
-        where: { id: attemptId },
-        include: { test: { select: { duration: true } } },
-      });
-      if(!attempt) { res.status(404).json({ success: false, message: 'Không tìm thấy lượt làm bài' }); return; }
+      // Nhận cả 2 key (sync dùng cheatWarningCount, client cũ dùng cheatCount); mergeCheatCount chỉ tăng, không giảm.
+      const cheatCount = cheatCountBody ?? cheatWarningBody;
 
       const userId = req.user?.id;
-      if (attempt.userId !== userId) { res.status(403).json({ success: false, message: 'Bạn không có quyền nộp lượt làm bài này' }); return; }
+      // findFirst gộp id+userId: attacker không phân biệt được attempt của người khác vs không tồn tại
+      const attempt = await prisma.testAttempt.findFirst({
+        where: { id: attemptId, userId },
+        include: { test: { select: { duration: true } } },
+      });
+      if (!attempt) { res.status(404).json({ success: false, message: 'Không tìm thấy lượt làm bài' }); return; }
 
+      // Idempotent: double-click / auto-submit race gửi 2 lần -> lần 2 trả kết quả đã chốt, không chấm lại
       if (attempt.status === 'SUBMITTED') {
-        res.status(400).json({ success: false, message: 'Bài thi này đã được nộp trước đó rồi!' });
+        res.status(200).json({
+          success: true,
+          message: 'Bài thi này đã được nộp trước đó rồi!',
+          data: {
+            listeningScore: attempt.listeningScore,
+            readingScore: attempt.readingScore,
+            totalScore: attempt.totalScore,
+            cheatCount: attempt.cheatWarningCount,
+            cheatFlagged: attempt.cheatWarningCount >= CHEAT_FLAG_THRESHOLD,
+            isLate: attempt.isLate,
+            alreadySubmitted: true,
+          },
+        });
         return;
       }
       if (attempt.status === 'ABANDONED') {
@@ -212,20 +378,31 @@ export const TestAttemptController = {
         where: { testId: attempt.testId },
         include: { question: true }
       });
+      const validIds = new Set(correctQuestions.map(({ question }) => question.id));
+      const normalized = normalizeAnswerInput(answers, validIds);
+      if (!normalized.ok) { res.status(400).json({ success: false, message: normalized.message }); return; }
 
-      const submittedAnswers = new Map<string, string | null>(
-        Array.isArray(answers)
-          ? answers.map((answer) => [String(answer.questionId), answer.selectedOption ? String(answer.selectedOption) : null])
-          : [],
-      );
+      // Gộp đáp án autosave (sync) với bài nộp: body đè lên autosave theo từng câu.
+      // Mạng rớt/FE gửi thiếu không còn làm mất điểm oan; attacker gửi answers=[] cũng không xóa được công sức.
+      const stored = await prisma.attemptAnswer.findMany({
+        where: { attemptId },
+        select: { questionId: true, selectedOption: true },
+      });
+      const merged = new Map<string, string | null>();
+      for (const row of stored) {
+        if (validIds.has(row.questionId)) merged.set(row.questionId, row.selectedOption);
+      }
+      for (const ans of normalized.answers) merged.set(ans.questionId, ans.selectedOption);
+
       let listeningCorrect = 0;
       let readingCorrect = 0;
       const partAnalytics: Record<string, { correct: number; total: number }> = {};
 
       const answerRows = correctQuestions.map(({ question }) => {
-        const selectedOption = submittedAnswers.get(question.id) || null;
+        const selectedOption = merged.get(question.id) ?? null;
         const isCorrect = selectedOption !== null && selectedOption === question.correctAnswer;
-        const section = [1, 2, 3, 4].includes(question.partNumber) ? 'listening' : 'reading';
+        // Dữ liệu mới luôn có partNumber 1-7 (validate lúc tạo); part lạ của đề cũ xếp vào Reading để không mất điểm
+        const section = isListeningPart(question.partNumber) ? 'listening' : 'reading';
         const part = `Part ${question.partNumber}`;
         if (!partAnalytics[part]) partAnalytics[part] = { correct: 0, total: 0 };
         partAnalytics[part].total += 1;
@@ -237,7 +414,7 @@ export const TestAttemptController = {
         return { attemptId, questionId: question.id, selectedOption, isCorrect };
       });
 
-      const listeningTotal = correctQuestions.filter(({ question }) => [1, 2, 3, 4].includes(question.partNumber)).length;
+      const listeningTotal = correctQuestions.filter(({ question }) => isListeningPart(question.partNumber)).length;
       const readingTotal = correctQuestions.length - listeningTotal;
       const { listeningScore, readingScore, totalScore } = calculateSectionScores(
         listeningCorrect,
@@ -246,29 +423,56 @@ export const TestAttemptController = {
         readingTotal,
       );
 
-      await prisma.$transaction([
-        ...answerRows.map((answer) => prisma.attemptAnswer.upsert({
-          where: { attemptId_questionId: { attemptId, questionId: answer.questionId } },
-          update: { selectedOption: answer.selectedOption, isCorrect: answer.isCorrect },
-          create: answer,
-        })),
-        prisma.testAttempt.update({
-          where: { id: attemptId },
-          data: {
-            status: AttemptStatus.SUBMITTED,
-            submittedAt: new Date(),
-            timeRemaining: Math.max(0, serverRemaining),
-            cheatWarningCount: mergedCheat,
-            listeningScore,
-            readingScore,
-            totalScore,
-            skillAnalytics: partAnalytics,
+      // CAS: chỉ lượt còn IN_PROGRESS mới được chốt. Race double-submit -> 1 thắng, 1 nhận kết quả đã chốt.
+      try {
+        await prisma.$transaction(async (tx) => {
+          await chunkedUpserts(tx, attemptId, answerRows, true);
+          const guard = await tx.testAttempt.updateMany({
+            where: { id: attemptId, status: AttemptStatus.IN_PROGRESS },
+            data: {
+              status: AttemptStatus.SUBMITTED,
+              submittedAt: new Date(),
+              timeRemaining: Math.max(0, serverRemaining),
+              cheatWarningCount: mergedCheat,
+              isLate,
+              listeningScore,
+              readingScore,
+              totalScore,
+              skillAnalytics: partAnalytics,
+            },
+          });
+          if (guard.count === 0) throw new Error('SUBMIT_RACE_LOST');
+        });
+      } catch (txError: any) {
+        if (txError?.message === 'SUBMIT_RACE_LOST') {
+          const current = await prisma.testAttempt.findUnique({
+            where: { id: attemptId },
+            select: { status: true, listeningScore: true, readingScore: true, totalScore: true, cheatWarningCount: true, isLate: true },
+          });
+          if (current?.status === 'SUBMITTED') {
+            res.status(200).json({
+              success: true,
+              message: 'Bài thi này đã được nộp trước đó rồi!',
+              data: {
+                listeningScore: current.listeningScore,
+                readingScore: current.readingScore,
+                totalScore: current.totalScore,
+                cheatCount: current.cheatWarningCount,
+                cheatFlagged: current.cheatWarningCount >= CHEAT_FLAG_THRESHOLD,
+                isLate: current.isLate,
+                alreadySubmitted: true,
+              },
+            });
+            return;
           }
-        }),
-      ]);
+          res.status(409).json({ success: false, message: 'Lượt làm bài không còn hoạt động' });
+          return;
+        }
+        throw txError;
+      }
 
-      res.status(200).json({ 
-        success: true, 
+      res.status(200).json({
+        success: true,
         message: isLate ? 'Nộp bài thành công (muộn trong thời gian ân hạn)' : 'Nộp bài thành công',
         data: {
           listeningCorrect, readingCorrect, listeningScore, readingScore, totalScore,
@@ -279,7 +483,7 @@ export const TestAttemptController = {
         }
       });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      fail(res, `Lỗi submitTest: ${error?.message}`);
     }
   },
 
@@ -287,53 +491,64 @@ export const TestAttemptController = {
     try {
       const attemptId = req.params.attemptId as string;
       const userId = req.user?.id;
+      const isAdmin = req.user?.role === 'ADMIN';
 
-      const attempt = await prisma.testAttempt.findUnique({
-        where: { id: attemptId }
-      });
+      // Học viên chỉ thấy lượt của mình (404 chung, không oracle); admin xem được mọi lượt để hỗ trợ
+      const attempt = isAdmin
+        ? await prisma.testAttempt.findUnique({ where: { id: attemptId } })
+        : await prisma.testAttempt.findFirst({ where: { id: attemptId, userId } });
 
       if (!attempt) {
         res.status(404).json({ success: false, message: 'Không tìm thấy lượt làm bài' });
         return;
       }
 
-      if (attempt.userId !== userId && req.user?.role !== 'ADMIN') {
-        res.status(403).json({ success: false, message: 'Bạn không có quyền xem bài làm này' });
+      if (attempt.status === 'ABANDONED') {
+        res.status(403).json({ success: false, message: 'Lượt làm bài đã bị hủy nên không thể xem lại.' });
         return;
       }
-
       if (attempt.status !== 'SUBMITTED') {
         res.status(403).json({ success: false, message: 'Chưa nộp bài không được xem giải thích!' });
         return;
       }
 
-      const attemptAnswers = await prisma.attemptAnswer.findMany({
-        where: { attemptId: attemptId },
-        include: {
-          question: {
-            include: {
-              group: true,
-              vocabLinks: { include: { word: { select: { id: true, word: true, meaning: true, example: true } } } },
+      const [attemptAnswers, links] = await Promise.all([
+        prisma.attemptAnswer.findMany({
+          where: { attemptId: attemptId },
+          include: {
+            question: {
+              include: {
+                group: true,
+                vocabLinks: { include: { word: { select: { id: true, word: true, meaning: true, example: true } } } },
+              }
             }
           }
-        }
-      });
+        }),
+        prisma.testQuestion.findMany({
+          where: { testId: attempt.testId },
+          select: { questionId: true, orderIndex: true },
+        }),
+      ]);
+      const order = new Map(links.map((link) => [link.questionId, link.orderIndex]));
+      attemptAnswers.sort((a, b) => (order.get(a.questionId) ?? 0) - (order.get(b.questionId) ?? 0));
 
       const reviewData = {
         listeningScore: attempt.listeningScore,
         readingScore: attempt.readingScore,
         totalScore: attempt.totalScore,
         cheatCount: attempt.cheatWarningCount,
+        isLate: attempt.isLate,
         details: attemptAnswers.map(ans => {
           const q = ans.question;
-          const isCorrect = ans.selectedOption === q.correctAnswer;
+          // Dùng isCorrect đã chốt lúc nộp (admin sửa đáp án sau nộp không làm lệch điểm đã lưu)
+          const isCorrect = ans.isCorrect ?? (ans.selectedOption === q.correctAnswer);
           return {
             questionId: q.id,
             questionText: q.questionText,
             options: q.options,
             selectedOption: ans.selectedOption,
             correctAnswer: q.correctAnswer,
-            isCorrect: isCorrect,
+            isCorrect,
             explanation: q.explanation,
             partNumber: q.partNumber,
             audioUrl: q.group?.audioUrl,
@@ -346,7 +561,7 @@ export const TestAttemptController = {
 
       res.status(200).json({ success: true, data: reviewData });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      fail(res, `Lỗi getAttemptReview: ${error?.message}`);
     }
   },
 
@@ -405,7 +620,7 @@ export const TestAttemptController = {
 
       res.status(200).json({ success: true, data: { attempts } });
     } catch (error: any) {
-      res.status(500).json({ success: false, message: error.message });
+      fail(res, `Lỗi getMyHistory: ${error?.message}`);
     }
   }
 };

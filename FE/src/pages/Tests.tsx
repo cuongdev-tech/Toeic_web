@@ -74,7 +74,8 @@ export default function Tests() {
         }
       } catch (err: any) {
         if (cancelled) return;
-        if (err.message === 'Unauthorized' || err.message === 'Invalid token') {
+        // ApiError giữ status: 401 hết phiên -> fetchApi đã tự refresh + redirect, ở đây chỉ dọn khi cần.
+        if (err?.status === 401 || err.message === 'Unauthorized' || err.message === 'Invalid token') {
           localStorage.removeItem('token');
           localStorage.removeItem('user');
           navigate('/login');

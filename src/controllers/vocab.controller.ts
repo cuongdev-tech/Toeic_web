@@ -14,10 +14,11 @@ export class VocabController {
       const { search, level, due } = req.query;
       const whereClause: any = { userId };
 
-      if (search && typeof search === 'string') {
+      if (search && typeof search === 'string' && search.trim()) {
+        const q = search.trim().slice(0, 100);
         whereClause.OR = [
-          { word: { contains: search, mode: 'insensitive' } },
-          { meaning: { contains: search, mode: 'insensitive' } }
+          { word: { contains: q, mode: 'insensitive' } },
+          { meaning: { contains: q, mode: 'insensitive' } }
         ];
       }
 
@@ -45,27 +46,50 @@ export class VocabController {
     }
   }
 
-  // 2. Thêm từ vựng cá nhân
+  // 2. Thêm từ vựng cá nhân (trim + chống trùng không phân biệt hoa/thường)
   static async addVocab(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const userId = req.user?.id; 
-      const { word, meaning } = req.body;
+      const userId = req.user?.id;
+      const word = typeof req.body.word === 'string' ? req.body.word.trim() : '';
+      const meaning = typeof req.body.meaning === 'string' ? req.body.meaning.trim() : '';
 
-      if (!userId) { 
-        res.status(401).json({ status: 'error', message: 'Unauthorized' }); 
-        return; 
+      if (!userId) {
+        res.status(401).json({ status: 'error', message: 'Unauthorized' });
+        return;
       }
       if (!word || !meaning) {
         res.status(400).json({ status: 'error', message: 'Thiếu từ vựng hoặc ý nghĩa.' });
         return;
       }
-      
-      const newVocab = await prisma.vocabulary.create({
-        data: { userId, word, meaning, status: 0, nextReviewDate: new Date() },
+      if (word.length > 100 || meaning.length > 500) {
+        res.status(400).json({ status: 'error', message: 'Từ/nghĩa quá dài.' });
+        return;
+      }
+
+      // Chống trùng "Contract"/"contract "/"CONTRACT": unique DB phân biệt hoa/thường nên check thêm insensitive.
+      const dup = await prisma.vocabulary.findFirst({
+        where: { userId, word: { equals: word, mode: 'insensitive' } },
+        select: { id: true },
       });
-      res.status(201).json({ status: 'success', data: { vocab: newVocab } });
-    } catch (error) { 
-      next(error); 
+      if (dup) {
+        res.status(409).json({ status: 'error', message: 'Từ này đã có trong sổ tay.' });
+        return;
+      }
+      try {
+        const newVocab = await prisma.vocabulary.create({
+          data: { userId, word, meaning, status: 0, nextReviewDate: new Date() },
+        });
+        res.status(201).json({ status: 'success', data: { vocab: newVocab } });
+      } catch (e: any) {
+        // Race double-click: unique (userId, word) chặn lượt thứ 2.
+        if (e?.code === 'P2002') {
+          res.status(409).json({ status: 'error', message: 'Từ này đã có trong sổ tay.' });
+          return;
+        }
+        throw e;
+      }
+    } catch (error) {
+      next(error);
     }
   }
 
@@ -119,16 +143,15 @@ export class VocabController {
     }
   }
 
-  // 4. Sửa từ vựng (Update)
+  // 4. Sửa từ vựng (Update, trim + chống trùng)
   static async updateVocab(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user?.id;
       const { id } = req.params;
-      const { word, meaning } = req.body;
 
-      if (!userId) { 
-        res.status(401).json({ status: 'error', message: 'Unauthorized' }); 
-        return; 
+      if (!userId) {
+        res.status(401).json({ status: 'error', message: 'Unauthorized' });
+        return;
       }
 
       const vocab = await prisma.vocabulary.findUnique({ where: { id: String(id) } });
@@ -137,17 +160,44 @@ export class VocabController {
         return;
       }
 
-      const updatedVocab = await prisma.vocabulary.update({
-        where: { id: String(id) },
-        data: {
-          ...(word && { word }),
-          ...(meaning && { meaning }),
-        },
-      });
+      const data: { word?: string; meaning?: string } = {};
+      if (req.body.word !== undefined) {
+        const w = String(req.body.word).trim();
+        if (!w) { res.status(400).json({ status: 'error', message: 'Từ không được trống.' }); return; }
+        if (w.length > 100) { res.status(400).json({ status: 'error', message: 'Từ quá dài.' }); return; }
+        const dup = await prisma.vocabulary.findFirst({
+          where: { userId, word: { equals: w, mode: 'insensitive' }, NOT: { id: String(id) } },
+          select: { id: true },
+        });
+        if (dup) { res.status(409).json({ status: 'error', message: 'Từ này đã có trong sổ tay.' }); return; }
+        data.word = w;
+      }
+      if (req.body.meaning !== undefined) {
+        const m = String(req.body.meaning).trim();
+        if (!m) { res.status(400).json({ status: 'error', message: 'Nghĩa không được trống.' }); return; }
+        if (m.length > 500) { res.status(400).json({ status: 'error', message: 'Nghĩa quá dài.' }); return; }
+        data.meaning = m;
+      }
+      if (!Object.keys(data).length) {
+        res.status(400).json({ status: 'error', message: 'Không có gì để cập nhật.' });
+        return;
+      }
 
-      res.status(200).json({ status: 'success', data: { vocab: updatedVocab } });
-    } catch (error) { 
-      next(error); 
+      try {
+        const updatedVocab = await prisma.vocabulary.update({
+          where: { id: String(id) },
+          data,
+        });
+        res.status(200).json({ status: 'success', data: { vocab: updatedVocab } });
+      } catch (e: any) {
+        if (e?.code === 'P2002') {
+          res.status(409).json({ status: 'error', message: 'Từ này đã có trong sổ tay.' });
+          return;
+        }
+        throw e;
+      }
+    } catch (error) {
+      next(error);
     }
   }
 
@@ -177,28 +227,56 @@ export class VocabController {
   }
 
   // 6. Ôn tập từ vựng (Spaced Repetition Review)
+  // - status chặn trần MAX_STATUS (2^status vô biên sẽ tràn Date).
+  // - Quên (false) -> về Level 0 và due NGAY (nextReviewDate = now) để "cần ôn hôm nay" hiện ra.
+  // - Nhớ (true) -> yêu cầu đã đến hạn (chống spam cày Level bằng cách gọi API liên tục).
   static async reviewVocab(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const userId = req.user?.id;
       const { id } = req.params;
       const { isRemembered } = req.body;
 
-      if (!userId) { 
-        res.status(401).json({ status: 'error', message: 'Unauthorized' }); 
-        return; 
+      if (!userId) {
+        res.status(401).json({ status: 'error', message: 'Unauthorized' });
+        return;
+      }
+      if (isRemembered !== true && isRemembered !== false) {
+        res.status(400).json({ status: 'error', message: 'isRemembered phải là true/false.' });
+        return;
       }
 
       const vocab = await prisma.vocabulary.findUnique({ where: { id: String(id) } });
       if (!vocab || vocab.userId !== userId) {
-        res.status(404).json({ status: 'error', message: 'Không tìm thấy từ vựng.' }); 
+        res.status(404).json({ status: 'error', message: 'Không tìm thấy từ vựng.' });
         return;
       }
 
-      let newStatus = isRemembered ? vocab.status + 1 : 0;
-      let daysToAdd = newStatus === 0 ? 1 : Math.pow(2, newStatus);
-      
-      const nextReviewDate = new Date();
-      nextReviewDate.setDate(nextReviewDate.getDate() + daysToAdd);
+      const now = new Date();
+      const MAX_STATUS = 8; // 2^8 = 256 ngày, chặn trần rồi cap tiếp 180 ngày để không tràn Date.
+      const MAX_DAYS = 180;
+
+      if (!isRemembered) {
+        const updatedVocab = await prisma.vocabulary.update({
+          where: { id: String(id) },
+          data: { status: 0, nextReviewDate: now },
+        });
+        res.status(200).json({ status: 'success', data: { vocab: updatedVocab } });
+        return;
+      }
+
+      // Nhớ: chưa đến hạn thì từ chối để khỏi farm Level (FE flashcard chỉ query due=true nên luồng chuẩn không chạm).
+      if (vocab.nextReviewDate > now) {
+        res.status(400).json({
+          status: 'error',
+          message: 'Chưa đến hạn ôn từ này.',
+          data: { nextReviewDate: vocab.nextReviewDate },
+        });
+        return;
+      }
+
+      const newStatus = Math.min(vocab.status + 1, MAX_STATUS);
+      const daysToAdd = Math.min(Math.pow(2, newStatus), MAX_DAYS);
+      const nextReviewDate = new Date(now.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
 
       const updatedVocab = await prisma.vocabulary.update({
         where: { id: String(id) },
@@ -206,8 +284,8 @@ export class VocabController {
       });
 
       res.status(200).json({ status: 'success', data: { vocab: updatedVocab } });
-    } catch (error) { 
-      next(error); 
+    } catch (error) {
+      next(error);
     }
   }
 }

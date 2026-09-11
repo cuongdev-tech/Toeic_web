@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
 import {
@@ -59,7 +59,7 @@ function parseOptions(optionsInput: unknown): string[] {
 }
 
 function letterOf(optionText: string, idx: number): string {
-  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/) || optionText.match(/^\s*([A-D])/);
+  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/);
   return m ? m[1] : String.fromCharCode(65 + idx);
 }
 
@@ -82,32 +82,53 @@ export default function Mistakes() {
   const [retryMode, setRetryMode] = useState(false);
   const [retryAnswers, setRetryAnswers] = useState<Record<string, string>>({});
   const [retryChecked, setRetryChecked] = useState(false);
+  // Phân trang server (BE trả pagination): "Xem thêm" thay vì tưởng hết ở 100 câu.
+  const [offset, setOffset] = useState(0);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const PAGE_LIMIT = 100;
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedQuery(query.trim()), 300);
     return () => clearTimeout(t);
   }, [query]);
 
+  const filterKey = `${tab}|${part}|${debouncedQuery}`;
+  const appliedFilterRef = useRef(filterKey);
+
+  useEffect(() => {
+    setOffset(0);
+  }, [tab, part, debouncedQuery]);
+
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    const params = new URLSearchParams({ status: tab, limit: '100' });
+    // Đổi bộ lọc khi đang ở trang sâu: chờ reset offset về 0 rồi mới fetch (tránh fetch nhầm trang cũ).
+    if (filterKey !== appliedFilterRef.current && offset !== 0) return;
+    appliedFilterRef.current = filterKey;
+    if (offset === 0) setLoading(true);
+    else setLoadingMore(true);
+    const params = new URLSearchParams({ status: tab, limit: String(PAGE_LIMIT), offset: String(offset) });
     if (part) params.set('part', String(part));
     if (debouncedQuery) params.set('search', debouncedQuery);
     fetchApi(`/analytics/mistakes?${params.toString()}`)
       .then((res) => {
         if (cancelled) return;
-        setMistakes(res.data?.mistakes || []);
+        const list = res.data?.mistakes || [];
+        setMistakes((prev) => (offset === 0 ? list : [...prev, ...list]));
         setSummary(res.data?.summary || { total: 0, unresolved: 0, resolved: 0 });
+        setHasMore(Boolean(res.data?.pagination?.hasMore));
       })
       .catch(() => navigate('/tests'))
       .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setLoadingMore(false);
+        }
       });
     return () => {
       cancelled = true;
     };
-  }, [tab, part, debouncedQuery, navigate]);
+  }, [tab, part, debouncedQuery, offset, filterKey, navigate]);
 
   const parts = useMemo(() => Array.from(new Set(mistakes.map((m) => m.partNumber))).sort((a, b) => a - b), [mistakes]);
   const retryList = useMemo(() => mistakes.filter((m) => !m.resolved), [mistakes]);
@@ -162,7 +183,8 @@ export default function Mistakes() {
             <div>
               <h2 className="font-bold text-slate-900">Ôn nhanh câu chưa vững</h2>
               <p className="text-sm text-slate-500 mt-1" aria-live="polite">
-                {retryChecked ? `Kết quả: ${retryScore}/${retryList.length} câu đúng` : `Đã trả lời ${Object.keys(retryAnswers).length}/${retryList.length} câu`}
+                {retryChecked ? `Kết quả: ${retryScore}/${retryList.length} câu đúng` : `Đã trả lời ${Object.keys(retryAnswers).length}/${retryList.length} câu đã tải`}
+                {hasMore ? ` (tổng ${summary.unresolved} câu cần ôn — thoát ra bấm "Xem thêm" để tải hết)` : ''}
               </p>
             </div>
             <div className="flex gap-2">
@@ -321,6 +343,21 @@ export default function Mistakes() {
                 );
               })}
             </section>
+          )}
+
+          {hasMore && (
+            <div className="text-center">
+              <p className="text-xs text-slate-500 mb-2" aria-live="polite">
+                Đang hiển thị {mistakes.length} câu — còn nữa trong sổ tay.
+              </p>
+              <button
+                onClick={() => setOffset((o) => o + PAGE_LIMIT)}
+                disabled={loadingMore}
+                className="btn-secondary px-6"
+              >
+                {loadingMore ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Xem thêm câu sai'}
+              </button>
+            </div>
           )}
 
           <button onClick={() => navigate('/tests')} className="flex items-center gap-2 text-sm text-slate-500 hover:text-slate-900 font-medium">

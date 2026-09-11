@@ -1,78 +1,130 @@
 import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
-import jwt from 'jsonwebtoken';
+import { Prisma } from '@prisma/client';
 import { prisma } from '../config/prisma';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
+import {
+  EMAIL_MAX_LENGTH,
+  FULLNAME_MAX_LENGTH,
+  isValidEmail,
+  issueRefreshToken,
+  normalizeEmail,
+  rotateRefreshToken,
+  signAccessToken,
+  validatePassword,
+  verifyPassword,
+} from '../utils/auth-tokens';
+import { clearRateLimit } from '../middlewares/rate-limit.middleware';
+
+function publicUser(user: { id: string; email: string; fullName: string; role: string; targetScore: number; mustChangePassword: boolean }) {
+  return { id: user.id, email: user.email, fullName: user.fullName, role: user.role, targetScore: user.targetScore, mustChangePassword: user.mustChangePassword };
+}
+
+const PROFILE_SELECT = { id: true, email: true, fullName: true, role: true, targetScore: true, createdAt: true } as const;
 
 export const getProfile = async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user?.id;
-  if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
-  const user = await prisma.user.findUnique({ where: { id: userId }, select: { id: true, email: true, fullName: true, role: true, targetScore: true, createdAt: true } });
-  if (!user) { res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản.' }); return; }
-  res.json({ success: true, data: { user } });
+  try {
+    const userId = req.user?.id;
+    if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: PROFILE_SELECT });
+    if (!user) { res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản.' }); return; }
+    res.json({ success: true, data: { user } });
+  } catch {
+    res.status(500).json({ success: false, message: 'Không thể tải hồ sơ lúc này.' });
+  }
 };
 
 export const updateProfile = async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user?.id;
-  if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
-  const data: { fullName?: string; targetScore?: number } = {};
-  if (req.body.fullName !== undefined) {
-    const fullName = String(req.body.fullName).trim();
-    if (fullName.length < 2) { res.status(400).json({ success: false, message: 'Họ tên không hợp lệ.' }); return; }
-    data.fullName = fullName;
-  }
-  if (req.body.targetScore !== undefined) {
-    const targetScore = Number(req.body.targetScore);
-    if (!Number.isInteger(targetScore) || targetScore < 10 || targetScore > 990) {
-      res.status(400).json({ success: false, message: 'Mục tiêu phải là số nguyên từ 10 đến 990.' }); return;
+  try {
+    const userId = req.user?.id;
+    if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
+    const data: { fullName?: string; targetScore?: number } = {};
+    if (req.body.fullName !== undefined) {
+      const fullName = typeof req.body.fullName === 'string' ? req.body.fullName.trim() : '';
+      if (fullName.length < 2 || fullName.length > FULLNAME_MAX_LENGTH) { res.status(400).json({ success: false, message: 'Họ tên không hợp lệ.' }); return; }
+      data.fullName = fullName;
     }
-    data.targetScore = targetScore;
+    if (req.body.targetScore !== undefined) {
+      const targetScore = Number(req.body.targetScore);
+      if (!Number.isInteger(targetScore) || targetScore < 10 || targetScore > 990) {
+        res.status(400).json({ success: false, message: 'Mục tiêu phải là số nguyên từ 10 đến 990.' }); return;
+      }
+      data.targetScore = targetScore;
+    }
+    if (!Object.keys(data).length) { res.status(400).json({ success: false, message: 'Không có gì để cập nhật.' }); return; }
+    const user = await prisma.user.update({
+      where: { id: userId },
+      data,
+      select: PROFILE_SELECT,
+    });
+    res.json({ success: true, message: 'Cập nhật hồ sơ thành công.', data: { user } });
+  } catch (error: any) {
+    if (error?.code === 'P2025') {
+      res.status(404).json({ success: false, message: 'Không tìm thấy tài khoản.' });
+      return;
+    }
+    res.status(500).json({ success: false, message: 'Không thể cập nhật hồ sơ lúc này.' });
   }
-  if (!Object.keys(data).length) { res.status(400).json({ success: false, message: 'Không có gì để cập nhật.' }); return; }
-  const user = await prisma.user.update({
-    where: { id: userId },
-    data,
-    select: { id: true, email: true, fullName: true, role: true, targetScore: true, createdAt: true },
-  });
-  res.json({ success: true, message: 'Cập nhật hồ sơ thành công.', data: { user } });
 };
 
 export const changePassword = async (req: Request, res: Response): Promise<void> => {
-  const userId = req.user?.id;
-  const { currentPassword, newPassword } = req.body;
-  if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
-  if (typeof newPassword !== 'string' || newPassword.length < 8) { res.status(400).json({ success: false, message: 'Mật khẩu mới phải có ít nhất 8 ký tự.' }); return; }
-  const user = await prisma.user.findUnique({ where: { id: userId } });
-  if (!user || typeof currentPassword !== 'string' || !(await bcrypt.compare(currentPassword, user.password))) { res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng.' }); return; }
-  await prisma.user.update({ where: { id: userId }, data: { password: await bcrypt.hash(newPassword, 10) } });
-  res.json({ success: true, message: 'Đổi mật khẩu thành công.' });
+  try {
+    const userId = req.user?.id;
+    const { currentPassword, newPassword } = req.body;
+    if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
+    const policyError = validatePassword(newPassword);
+    if (policyError) { res.status(400).json({ success: false, message: policyError === 'Mật khẩu không hợp lệ.' ? 'Mật khẩu mới phải có ít nhất 8 ký tự.' : policyError }); return; }
+    const user = await prisma.user.findUnique({ where: { id: userId } });
+    if (!user || typeof currentPassword !== 'string' || !(await bcrypt.compare(currentPassword, user.password))) {
+      res.status(400).json({ success: false, message: 'Mật khẩu hiện tại không đúng.' });
+      return;
+    }
+    if (await bcrypt.compare(newPassword, user.password)) {
+      res.status(400).json({ success: false, message: 'Mật khẩu mới phải khác mật khẩu hiện tại.' });
+      return;
+    }
+    const hashed = await bcrypt.hash(newPassword, 10);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: userId }, data: { password: hashed, mustChangePassword: false } }),
+      prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+    clearRateLimit(req);
+    res.json({ success: true, message: 'Đổi mật khẩu thành công. Các thiết bị khác đã bị đăng xuất.' });
+  } catch {
+    res.status(500).json({ success: false, message: 'Không thể đổi mật khẩu lúc này.' });
+  }
 };
 
 // [POST] /api/auth/register
 export const register = async (req: Request, res: Response): Promise<void> => {
   try {
-    const rawEmail = req.body.email;
-    const email = typeof rawEmail === 'string' ? rawEmail.toLowerCase().trim() : '';
-    const { password, fullName } = req.body;
+    const email = normalizeEmail(req.body.email);
+    const { password } = req.body;
+    const fullName = typeof req.body.fullName === 'string' ? req.body.fullName.trim() : '';
 
-    if (!/^\S+@\S+\.\S+$/.test(email)) {
+    if (!isValidEmail(email)) {
       res.status(400).json({ success: false, message: 'Email không hợp lệ.' });
       return;
     }
-    if (typeof password !== 'string' || password.length < 8) {
-      res.status(400).json({ success: false, message: 'Mật khẩu phải có ít nhất 8 ký tự.' });
+    if (email.length > EMAIL_MAX_LENGTH) {
+      res.status(400).json({ success: false, message: 'Email quá dài.' });
       return;
     }
-    if (typeof fullName !== 'string' || fullName.trim().length < 2) {
+    const policyError = validatePassword(password);
+    if (policyError) {
+      res.status(400).json({ success: false, message: policyError === 'Mật khẩu không hợp lệ.' ? 'Mật khẩu phải có ít nhất 8 ký tự.' : policyError });
+      return;
+    }
+    if (fullName.length < 2 || fullName.length > FULLNAME_MAX_LENGTH) {
       res.status(400).json({ success: false, message: 'Họ tên không hợp lệ.' });
       return;
     }
 
-    // 1. Kiểm tra email đã tồn tại chưa
+    // 1. Kiểm tra email đã tồn tại chưa (vẫn bắt P2002 bên dưới để chống race 2 request song song)
     const existingUser = await prisma.user.findUnique({ where: { email } });
     if (existingUser) {
-      res.status(400).json({ success: false, message: 'Email này đã được sử dụng!' });
+      res.status(409).json({ success: false, message: 'Email này đã được sử dụng!' });
       return;
     }
 
@@ -89,30 +141,25 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       },
     });
 
-    const token = jwt.sign(
-      { id: newUser.id, role: newUser.role, tokenType: 'access' },
-      process.env.JWT_SECRET as string,
-      { expiresIn: '1h' },
-    );
-    const refreshToken = jwt.sign(
-      { id: newUser.id, role: newUser.role, tokenType: 'refresh' },
-      process.env.JWT_SECRET as string,
-      { expiresIn: '7d' },
-    );
+    const token = signAccessToken(newUser.id, newUser.role);
+    const refreshToken = await issueRefreshToken(newUser.id, req.ip, req.headers['user-agent']);
+    clearRateLimit(req);
 
-    res.status(201).json({ 
-      success: true, 
-      message: 'Đăng ký thành công!', 
+    const user = publicUser({ ...newUser, mustChangePassword: false });
+    res.status(201).json({
+      success: true,
+      message: 'Đăng ký thành công!',
       token,
       refreshToken,
-      user: { id: newUser.id, email: newUser.email, fullName: newUser.fullName, role: newUser.role, targetScore: newUser.targetScore },
-      data: {
-        token,
-        refreshToken,
-        user: { id: newUser.id, email: newUser.email, fullName: newUser.fullName, role: newUser.role, targetScore: newUser.targetScore },
-      },
+      user,
+      data: { token, refreshToken, user },
     });
-  } catch (error) {
+  } catch (error: any) {
+    // Race 2 request cùng email: request thua dính P2002 -> 409 thay vì 500
+    if (error?.code === 'P2002') {
+      res.status(409).json({ success: false, message: 'Email này đã được sử dụng!' });
+      return;
+    }
     console.error(error);
     res.status(500).json({ success: false, message: 'Lỗi server khi đăng ký!' });
   }
@@ -121,52 +168,43 @@ export const register = async (req: Request, res: Response): Promise<void> => {
 // [POST] /api/auth/login
 export const login = async (req: Request, res: Response): Promise<void> => {
   try {
-    const rawEmail = req.body.email;
+    const email = normalizeEmail(req.body.email);
     const { password } = req.body;
-    const email = typeof rawEmail === 'string' ? rawEmail.toLowerCase().trim() : '';
 
     if (!email || typeof password !== 'string') {
       res.status(400).json({ success: false, message: 'Email và mật khẩu là bắt buộc.' });
       return;
     }
 
-    // 1. Tìm user trong DB
+    // 1. Tìm user trong DB (không tiết lộ email có tồn tại hay không)
     const user = await prisma.user.findUnique({ where: { email } });
-    if (!user) {
-      res.status(404).json({ success: false, message: 'Tài khoản không tồn tại!' });
+
+    // 2. So sánh mật khẩu (dummy-compare khi user null để 2 nhánh tốn thời gian tương đương)
+    const isMatch = await verifyPassword(password, user ? user.password : null);
+    if (!user || !isMatch) {
+      res.status(401).json({ success: false, message: 'Email hoặc mật khẩu không đúng.' });
       return;
     }
 
-    // 2. So sánh mật khẩu
-    const isMatch = await bcrypt.compare(password, user.password);
-    if (!isMatch) {
-      res.status(400).json({ success: false, message: 'Mật khẩu không chính xác!' });
+    // 3. Tài khoản bị khóa thì chặn ngay tại login (đừng để login ok rồi API sau mới 403)
+    if (!user.isActive) {
+      res.status(403).json({ success: false, message: 'Tài khoản đã bị khóa. Vui lòng liên hệ quản trị viên.' });
       return;
     }
 
-    // 3. Tạo vé thông hành (JWT Token)
-    const token = jwt.sign(
-      { id: user.id, role: user.role, tokenType: 'access' },
-      process.env.JWT_SECRET as string,
-      { expiresIn: '1h' }
-    );
-    const refreshToken = jwt.sign(
-      { id: user.id, role: user.role, tokenType: 'refresh' },
-      process.env.JWT_SECRET as string,
-      { expiresIn: '7d' }
-    );
+    // 4. Tạo vé thông hành (JWT Token)
+    const token = signAccessToken(user.id, user.role);
+    const refreshToken = await issueRefreshToken(user.id, req.ip, req.headers['user-agent']);
+    clearRateLimit(req);
 
+    const publicInfo = publicUser(user);
     res.status(200).json({
       success: true,
       message: 'Đăng nhập thành công!',
       token,
       refreshToken,
-      user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role, targetScore: user.targetScore },
-      data: {
-        token,
-        refreshToken,
-        user: { id: user.id, email: user.email, fullName: user.fullName, role: user.role, targetScore: user.targetScore },
-      },
+      user: publicInfo,
+      data: { token, refreshToken, user: publicInfo },
     });
   } catch (error) {
     console.error(error);
@@ -177,67 +215,95 @@ export const login = async (req: Request, res: Response): Promise<void> => {
 export const refreshAccessToken = async (req: Request, res: Response): Promise<void> => {
   try {
     const { refreshToken } = req.body;
-    const decoded = jwt.verify(refreshToken, process.env.JWT_SECRET as string) as { id: string; tokenType?: string };
-    if (decoded.tokenType !== 'refresh') throw new Error('invalid token type');
-    const user = await prisma.user.findUnique({ where: { id: decoded.id } });
-    if (!user || !user.isActive) { res.status(403).json({ success: false, message: 'Tài khoản không hoạt động.' }); return; }
-    const token = jwt.sign({ id: user.id, role: user.role, tokenType: 'access' }, process.env.JWT_SECRET as string, { expiresIn: '1h' });
-    res.json({ success: true, token });
-  } catch {
-    res.status(401).json({ success: false, message: 'Refresh token đã hết hạn.' });
+    if (typeof refreshToken !== 'string' || !refreshToken) {
+      res.status(400).json({ success: false, message: 'Thiếu refresh token.' });
+      return;
+    }
+    const rotated = await rotateRefreshToken(refreshToken);
+    clearRateLimit(req);
+    res.json({ success: true, token: rotated.accessToken, refreshToken: rotated.refreshToken, data: { token: rotated.accessToken, refreshToken: rotated.refreshToken } });
+  } catch (error: any) {
+    const status = error?.statusCode === 403 ? 403 : 401;
+    const message = typeof error?.message === 'string' && (status === 403 || error?.statusCode === 401)
+      ? error.message
+      : 'Refresh token đã hết hạn.';
+    res.status(status).json({ success: false, message });
   }
 };
 
 export const requestPasswordReset = async (req: Request, res: Response): Promise<void> => {
-  const email = typeof req.body.email === 'string' ? req.body.email.toLowerCase().trim() : '';
+  const email = normalizeEmail(req.body.email);
   const genericMessage = 'Nếu email tồn tại, hướng dẫn đặt lại mật khẩu đã được gửi.';
-  const user = email ? await prisma.user.findUnique({ where: { email } }) : null;
-  if (user) {
-    const rawToken = crypto.randomBytes(32).toString('hex');
-    const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
-    await prisma.passwordResetToken.deleteMany({ where: { userId: user.id, usedAt: null } });
-    await prisma.passwordResetToken.create({ data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
-    const frontendUrl = process.env.FRONTEND_URL?.split(',')[0] || 'http://localhost:5173';
-    const resetUrl = `${frontendUrl.replace(/\/$/, '')}/forgot-password?token=${rawToken}`;
-    if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD) {
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port: Number(process.env.SMTP_PORT || 587),
-        secure: process.env.SMTP_SECURE === 'true',
-        auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
+  try {
+    const user = email && isValidEmail(email) ? await prisma.user.findUnique({ where: { email } }) : null;
+    if (user) {
+      // Chống bomb mail / DoS token của nạn nhân: không xóa token cũ,
+      // nếu trong 1 giờ qua đã tạo >= 3 token còn hiệu lực thì im lặng bỏ qua (vẫn trả generic).
+      const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);
+      const recentCount = await prisma.passwordResetToken.count({
+        where: { userId: user.id, createdAt: { gte: oneHourAgo }, usedAt: null, expiresAt: { gt: new Date() } },
       });
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: email,
-        subject: 'TOEIC Master - Đặt lại mật khẩu',
-        text: `Mở liên kết sau để đặt lại mật khẩu: ${resetUrl}. Liên kết có hiệu lực trong 30 phút.`,
-        html: `<p>Bạn vừa yêu cầu đặt lại mật khẩu TOEIC Master.</p><p><a href="${resetUrl}">Đặt lại mật khẩu</a></p><p>Liên kết có hiệu lực trong 30 phút.</p>`,
-      });
-    } else if (process.env.NODE_ENV !== 'production') {
-      console.log(`[Password reset token for ${email}]: ${rawToken}`);
+      if (recentCount < 3) {
+        const rawToken = crypto.randomBytes(32).toString('hex');
+        const tokenHash = crypto.createHash('sha256').update(rawToken).digest('hex');
+        await prisma.passwordResetToken.create({ data: { userId: user.id, tokenHash, expiresAt: new Date(Date.now() + 30 * 60 * 1000) } });
+        if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASSWORD) {
+          try {
+            const frontendUrl = (process.env.FRONTEND_URL?.split(',')[0]?.trim() || 'http://localhost:5173').replace(/\/$/, '');
+            const resetUrl = `${frontendUrl}/forgot-password?token=${rawToken}`;
+            const transporter = nodemailer.createTransport({
+              host: process.env.SMTP_HOST,
+              port: Number(process.env.SMTP_PORT || 587),
+              secure: process.env.SMTP_SECURE === 'true',
+              auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
+            });
+            await transporter.sendMail({
+              from: process.env.SMTP_FROM || process.env.SMTP_USER,
+              to: email,
+              subject: 'TOEIC Master - Đặt lại mật khẩu',
+              text: `Mở liên kết sau để đặt lại mật khẩu: ${resetUrl}. Liên kết có hiệu lực trong 30 phút.`,
+              html: `<p>Bạn vừa yêu cầu đặt lại mật khẩu TOEIC Master.</p><p><a href="${resetUrl}">Đặt lại mật khẩu</a></p><p>Liên kết có hiệu lực trong 30 phút.</p>`,
+            });
+          } catch (mailError) {
+            // Gửi mail lỗi vẫn trả generic để không lộ email có tồn tại hay không
+            console.error('[requestPasswordReset] Gửi mail thất bại:', mailError);
+          }
+        }
+        // Không bao giờ trả resetToken raw hay console.log token (chống chiếm tài khoản ở môi trường non-prod)
+      }
     }
-    res.status(200).json({ success: true, message: genericMessage, ...(process.env.NODE_ENV !== 'production' ? { resetToken: rawToken } : {}) });
-    return;
+    res.status(200).json({ success: true, message: genericMessage });
+  } catch (error) {
+    console.error(error);
+    res.status(200).json({ success: true, message: genericMessage });
   }
-  res.status(200).json({ success: true, message: genericMessage });
 };
 
 export const resetPassword = async (req: Request, res: Response): Promise<void> => {
   const { token, newPassword } = req.body;
-  if (typeof token !== 'string' || typeof newPassword !== 'string' || newPassword.length < 8) {
+  const policyError = validatePassword(newPassword);
+  if (typeof token !== 'string' || !token || policyError) {
     res.status(400).json({ success: false, message: 'Token hoặc mật khẩu mới không hợp lệ.' });
     return;
   }
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const reset = await prisma.passwordResetToken.findUnique({ where: { tokenHash } });
-  if (!reset || reset.usedAt || reset.expiresAt <= new Date()) {
-    res.status(400).json({ success: false, message: 'Token đã hết hạn hoặc không hợp lệ.' });
-    return;
+  try {
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const reset = await prisma.passwordResetToken.findUnique({ where: { tokenHash } });
+    if (!reset || reset.usedAt || reset.expiresAt <= new Date()) {
+      res.status(400).json({ success: false, message: 'Token đã hết hạn hoặc không hợp lệ.' });
+      return;
+    }
+    const hashed = await bcrypt.hash(newPassword, 10);
+    await prisma.$transaction([
+      prisma.user.update({ where: { id: reset.userId }, data: { password: hashed, mustChangePassword: false } }),
+      prisma.passwordResetToken.update({ where: { id: reset.id }, data: { usedAt: new Date() } }),
+      // Vô hiệu các link reset còn lại + mọi phiên đăng nhập của user
+      prisma.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null, id: { not: reset.id } }, data: { usedAt: new Date() } }),
+      prisma.refreshToken.updateMany({ where: { userId: reset.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+    ]);
+    clearRateLimit(req);
+    res.json({ success: true, message: 'Đặt lại mật khẩu thành công.' });
+  } catch {
+    res.status(500).json({ success: false, message: 'Không thể đặt lại mật khẩu lúc này.' });
   }
-  await prisma.$transaction([
-    prisma.user.update({ where: { id: reset.userId }, data: { password: await bcrypt.hash(newPassword, 10) } }),
-    prisma.passwordResetToken.update({ where: { id: reset.id }, data: { usedAt: new Date() } }),
-  ]);
-  res.json({ success: true, message: 'Đặt lại mật khẩu thành công.' });
 };
-
