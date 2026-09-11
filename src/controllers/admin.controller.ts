@@ -4,6 +4,9 @@ import crypto from 'node:crypto';
 import { prisma } from '../config/prisma';
 import { AttemptStatus, Role } from '@prisma/client';
 import { computeStreak } from '../utils/streak';
+import { STANDARD_DURATION_MIN } from '../utils/toeic-standard';
+import { getStandardLockMessage, getStructureReport } from '../utils/test-structure';
+import type { StructureReport } from '../utils/toeic-standard';
 import {
   MAX_EXPLANATION,
   MAX_QUESTION_TEXT,
@@ -14,15 +17,24 @@ import {
   validatePartNumber,
   validateTags,
 } from '../utils/exam-validation';
+import { validatePassword } from '../utils/auth-tokens';
 
 function fail(res: Response, log: unknown, message = 'Không thể xử lý yêu cầu lúc này.'): void {
   console.error(log);
-  res.status(500).json({ success: false, message });
+}
+
+/** Audit best-effort: không ghi được log cũng không chặn nghiệp vụ chính. */
+async function audit(actorId: string, action: string, entity: string, entityId?: string, metadata?: unknown): Promise<void> {
+  try {
+    await prisma.auditLog.create({ data: { actorId, action, entity, entityId, metadata: metadata as any } });
+  } catch (e) {
+    console.error(`[audit] ${action} ${entityId} không ghi được log:`, e);
+  }
 }
 
 export const createTest = async (req: Request, res: Response) => {
   try {
-    const { title, description, duration } = req.body;
+    const { title, description, duration, format } = req.body;
     const trimmedTitle = typeof title === 'string' ? title.trim() : '';
     if (!trimmedTitle || trimmedTitle.length > 200) {
       return res.status(400).json({ success: false, message: 'Tiêu đề đề thi bắt buộc, tối đa 200 ký tự.' });
@@ -31,14 +43,24 @@ export const createTest = async (req: Request, res: Response) => {
     if (!parsedDuration.ok) {
       return res.status(400).json({ success: false, message: parsedDuration.message });
     }
+    // STANDARD = de chuan TOEIC 200 cau / 120 phut (ep du so cau tung Part luc publish).
+    // CUSTOM = de luyen ngan tu chon. Mac dinh CUSTOM de tuong thich nguoc.
+    const parsedFormat = format === undefined || format === null || String(format).trim() === ''
+      ? 'CUSTOM'
+      : String(format).trim().toUpperCase();
+    if (parsedFormat !== 'STANDARD' && parsedFormat !== 'CUSTOM') {
+      return res.status(400).json({ success: false, message: 'format phải là STANDARD hoặc CUSTOM.' });
+    }
 
     const test = await prisma.test.create({
       data: {
         title: trimmedTitle,
         description: typeof description === 'string' ? description.slice(0, 2000) : '',
         duration: parsedDuration.duration,
+        format: parsedFormat as 'STANDARD' | 'CUSTOM',
       }
     });
+    await audit(req.user!.id, 'TEST_CREATED', 'Test', test.id, { title: trimmedTitle, format: test.format });
 
     return res.status(201).json({
       success: true,
@@ -59,13 +81,17 @@ export const addQuestionToTest = async (req: Request, res: Response) => {
     if (!test) {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi' });
     }
+    const standardLock = await getStandardLockMessage(testId);
+    if (standardLock) {
+      return res.status(409).json({ success: false, message: standardLock });
+    }
 
     if (typeof questionText !== 'string' || !questionText.trim() || questionText.length > MAX_QUESTION_TEXT) {
       return res.status(400).json({ success: false, message: 'Thiếu nội dung câu hỏi hợp lệ.' });
     }
     const part = validatePartNumber(partNumber);
     if (!part.ok) return res.status(400).json({ success: false, message: part.message });
-    const parsedOptions = validateOptions(options);
+    const parsedOptions = validateOptions(options, part.part);
     if (!parsedOptions.ok) return res.status(400).json({ success: false, message: parsedOptions.message });
     const letter = normalizeOption(correctAnswer);
     if (!letter || !parsedOptions.options.some((o) => o.id === letter)) {
@@ -80,6 +106,9 @@ export const addQuestionToTest = async (req: Request, res: Response) => {
     if (groupId) {
       const group = await prisma.questionGroup.findFirst({ where: { id: String(groupId), testId } });
       if (!group) return res.status(400).json({ success: false, message: 'Question Group không thuộc đề thi này' });
+      if (group.partNumber !== part.part) {
+        return res.status(400).json({ success: false, message: `Câu Part ${part.part} không thể nằm trong nhóm Part ${group.partNumber}.` });
+      }
     }
 
     const question = await prisma.$transaction(async (tx) => {
@@ -119,6 +148,7 @@ export const addQuestionToTest = async (req: Request, res: Response) => {
       }
       return createdQuestion;
     });
+    await audit(req.user!.id, 'TEST_QUESTION_ADDED', 'TestQuestion', `${testId}:${question.id}`, { testId, questionId: question.id, part: part.part });
     return res.status(201).json({
       success: true,
       message: 'Thêm câu hỏi thành công',
@@ -258,19 +288,47 @@ export const updateTestStatus = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'Trạng thái đề thi không hợp lệ.' });
     }
     const testId = String(req.params.testId);
-    // Không cho publish đề rỗng (học viên sẽ thấy đề không có câu nào)
-    if (status === 'PUBLISHED') {
-      const questionCount = await prisma.testQuestion.count({ where: { testId } });
-      if (questionCount === 0) {
-        return res.status(400).json({ success: false, message: 'Đề thi chưa có câu hỏi, không thể xuất bản.' });
-      }
+    const existing = await prisma.test.findUnique({ where: { id: testId }, select: { id: true, format: true, duration: true } });
+    if (!existing) {
+      return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
     }
-    const test = await prisma.$transaction(async (tx) => {
+    // Đếm cấu trúc + chốt publish trong CÙNG 1 transaction: admin khác thêm/xóa câu
+    // xen giữa lúc check và lúc update sẽ không lọt đề non-chuẩn lên PUBLISHED.
+    const result = await prisma.$transaction(async (tx) => {
+      const structure: StructureReport | null = status === 'PUBLISHED'
+        ? await getStructureReport(testId, existing.format, tx)
+        : null;
+      // Không cho publish đề rỗng (học viên sẽ thấy đề không có câu nào)
+      if (status === 'PUBLISHED') {
+        if (!structure || structure.total === 0) {
+          return { blocked: 'Đề thi chưa có câu hỏi, không thể xuất bản.', structure };
+        }
+        // Đề STANDARD phải đúng cấu trúc TOEIC 200 câu (6/25/39/30/30/16/54) và đúng 120 phút.
+        if (existing.format === 'STANDARD') {
+          if (!structure.compliant) {
+            return {
+              blocked: `Đề STANDARD chưa đủ cấu trúc TOEIC 200 câu (${structure.total}/200). ${structure.warnings.join(' ')}`,
+              structure,
+            };
+          }
+          if (existing.duration !== STANDARD_DURATION_MIN) {
+            return {
+              blocked: `Đề STANDARD phải đúng ${STANDARD_DURATION_MIN} phút (hiện tại ${existing.duration} phút).`,
+              structure,
+            };
+          }
+        }
+      }
       const updated = await tx.test.update({ where: { id: testId }, data: { status } });
-      await tx.auditLog.create({ data: { actorId: req.user!.id, action: `TEST_${status}`, entity: 'Test', entityId: updated.id, metadata: { status } } });
-      return updated;
+      await tx.auditLog.create({ data: { actorId: req.user!.id, action: `TEST_${status}`, entity: 'Test', entityId: updated.id, metadata: { status, format: existing.format } } });
+      return { blocked: null as string | null, structure, test: updated };
     });
-    return res.json({ success: true, data: { test } });
+    if (result.blocked) {
+      return res.status(400).json({ success: false, message: result.blocked, data: { structure: result.structure } });
+    }
+    // Đề CUSTOM chưa chuẩn thì kèm cảnh báo để admin biết (không chặn publish đề luyện).
+    const structure = result.structure ?? (status === 'PUBLISHED' ? await getStructureReport(testId, result.test!.format) : null);
+    return res.json({ success: true, data: { test: result.test, structure } });
   } catch (error: any) {
     if (error?.code === 'P2025') {
       return res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
@@ -279,14 +337,30 @@ export const updateTestStatus = async (req: Request, res: Response) => {
   }
 };
 
-export const getUsers = async (_req: Request, res: Response) => {
+export const getUsers = async (req: Request, res: Response) => {
   try {
-    const users = await prisma.user.findMany({
-      where: { role: Role.STUDENT },
-      select: { id: true, email: true, fullName: true, isActive: true, targetScore: true, createdAt: true, _count: { select: { testAttempts: true } } },
-      orderBy: { createdAt: 'desc' },
-    });
-    return res.json({ success: true, data: { users } });
+    const pageRaw = Number(req.query.page);
+    const limitRaw = Number(req.query.limit);
+    const page = req.query.page === undefined || req.query.page === '' ? 1 : Math.floor(pageRaw);
+    const limit = req.query.limit === undefined || req.query.limit === '' ? 20 : Math.floor(limitRaw);
+    if (!Number.isFinite(page) || page < 1) {
+      return res.status(400).json({ success: false, message: 'page phải là số nguyên >= 1.' });
+    }
+    if (!Number.isFinite(limit) || limit < 1 || limit > 100) {
+      return res.status(400).json({ success: false, message: 'limit phải từ 1 đến 100.' });
+    }
+    const where = { role: Role.STUDENT };
+    const [total, users] = await Promise.all([
+      prisma.user.count({ where }),
+      prisma.user.findMany({
+        where,
+        select: { id: true, email: true, fullName: true, isActive: true, targetScore: true, createdAt: true, _count: { select: { testAttempts: true } } },
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
+    return res.json({ success: true, data: { users, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: 'Không thể tải danh sách học viên.' });
   }
@@ -327,7 +401,8 @@ export const getUserDetail = async (req: Request, res: Response) => {
       prisma.vocabulary.count({ where: { userId } }),
     ]);
 
-    const scores = submitted.map((a) => a.totalScore || 0);
+    // Điểm null loại khỏi trung bình/cao nhất, chart dùng submittedAt — khớp dashboard/analytics.
+    const scores = submitted.flatMap((a) => (typeof a.totalScore === 'number' ? [a.totalScore] : []));
     const wrongQuestions = await prisma.question.findMany({
       where: { id: { in: wrongGroups.map((g) => g.questionId) } },
       select: { id: true, questionText: true, partNumber: true },
@@ -344,8 +419,14 @@ export const getUserDetail = async (req: Request, res: Response) => {
           bestScore: scores.length ? Math.max(...scores) : 0,
           averageScore: scores.length ? Math.round(scores.reduce((sum, s) => sum + s, 0) / scores.length) : 0,
         },
-        streak: computeStreak(submitted),
-        scoreHistory: submitted.map((a) => ({ date: a.submittedAt ?? a.startedAt, score: a.totalScore || 0 })),
+        streak: computeStreak(
+          submitted
+            .filter((a) => a.submittedAt)
+            .map((a) => ({ startedAt: a.submittedAt as Date, submittedAt: a.submittedAt, status: 'SUBMITTED' as const })),
+        ),
+        scoreHistory: submitted
+          .filter((a) => a.submittedAt && typeof a.totalScore === 'number')
+          .map((a) => ({ date: a.submittedAt as Date, score: a.totalScore as number })),
         recentAttempts: recent.map((a) => ({
           id: a.id, testId: a.testId, testTitle: a.test?.title || 'Đề thi',
           status: a.status, totalScore: a.totalScore,
@@ -382,8 +463,10 @@ export const resetUserPassword = async (req: Request, res: Response) => {
       newPassword = crypto.randomBytes(16).toString('hex');
       tempPassword = newPassword;
     }
-    if (newPassword.length < 8 || newPassword.length > 72) {
-      return res.status(400).json({ success: false, message: 'Mật khẩu mới phải từ 8 đến 72 ký tự.' });
+    // Dùng chung chính sách user (gồm giới hạn 72 byte chống bcrypt truncate làm lệch login).
+    const policyError = validatePassword(newPassword);
+    if (policyError) {
+      return res.status(400).json({ success: false, message: policyError });
     }
     const hashed = await bcrypt.hash(newPassword, 10);
     await prisma.$transaction([
@@ -443,10 +526,28 @@ export const updateUserStatus = async (req: Request, res: Response) => {
   }
 };
 
-export const getAuditLogs = async (_req: Request, res: Response) => {
+export const getAuditLogs = async (req: Request, res: Response) => {
   try {
-    const logs = await prisma.auditLog.findMany({ include: { actor: { select: { email: true, fullName: true } } }, orderBy: { createdAt: 'desc' }, take: 100 });
-    return res.json({ success: true, data: { logs } });
+    const pageRaw = Number(req.query.page);
+    const limitRaw = Number(req.query.limit);
+    const page = req.query.page === undefined || req.query.page === '' ? 1 : Math.floor(pageRaw);
+    const limit = req.query.limit === undefined || req.query.limit === '' ? 50 : Math.floor(limitRaw);
+    if (!Number.isFinite(page) || page < 1) {
+      return res.status(400).json({ success: false, message: 'page phải là số nguyên >= 1.' });
+    }
+    if (!Number.isFinite(limit) || limit < 1 || limit > 100) {
+      return res.status(400).json({ success: false, message: 'limit phải từ 1 đến 100.' });
+    }
+    const [total, logs] = await Promise.all([
+      prisma.auditLog.count(),
+      prisma.auditLog.findMany({
+        include: { actor: { select: { email: true, fullName: true } } },
+        orderBy: { createdAt: 'desc' },
+        skip: (page - 1) * limit,
+        take: limit,
+      }),
+    ]);
+    return res.json({ success: true, data: { logs, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
   } catch {
     return res.status(500).json({ success: false, message: 'Không thể tải audit log.' });
   }

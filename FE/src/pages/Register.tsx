@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, User as UserIcon, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
-import { fetchApi } from '../lib/api';
+import { fetchApi, setSession } from '../lib/api';
 
 export default function Register() {
   const [fullName, setFullName] = useState('');
@@ -43,9 +43,7 @@ export default function Register() {
         const refreshToken = res.refreshToken || res.data?.refreshToken;
         const user = res.user || res.data?.user;
         if (!token || !user) throw new Error('Đăng ký thành công nhưng thiếu thông tin phiên đăng nhập.');
-        localStorage.setItem('token', token);
-        if (refreshToken) localStorage.setItem('refreshToken', refreshToken);
-        localStorage.setItem('user', JSON.stringify(user));
+        setSession({ token, refreshToken: refreshToken || null, user }, true);
         navigate('/tests');
       }
     } catch (err: any) {

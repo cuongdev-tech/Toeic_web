@@ -45,9 +45,11 @@ export function isValidEmail(email: string): boolean {
 }
 
 export function signAccessToken(userId: string, role: string): string {
+  // Access ngắn 15 phút + refresh rotation: token trộm sau đổi/khóa pass chỉ sống tối đa 15 phút.
+  // FE tự refresh khi 401 nên user thật không bị văng.
   return jwt.sign({ id: userId, role, tokenType: 'access' }, getJwtSecret(), {
     algorithm: 'HS256',
-    expiresIn: '1h',
+    expiresIn: '15m',
   });
 }
 
@@ -86,9 +88,13 @@ export async function revokeAllRefreshTokens(userId: string): Promise<void> {
 /**
  * Xoay vòng refresh token: refresh cũ chỉ dùng được đúng 1 lần.
  * Token bị trộm dùng lại sau khi nạn nhân đã rotate sẽ không còn hiệu lực.
+ * Atomic trong 1 transaction: revoke (chỉ khi còn hiệu lực) + cấp mới cùng lúc,
+ * 2 request song song dùng chung token cũ thì 1 thắng, 1 rớt 401 (chống replay).
  */
 export async function rotateRefreshToken(
   raw: string,
+  ip?: string,
+  userAgent?: string,
 ): Promise<{ accessToken: string; refreshToken: string; userId: string; role: string }> {
   let decoded: { id: string; tokenType?: string; jti?: string };
   try {
@@ -99,23 +105,44 @@ export async function rotateRefreshToken(
   if (decoded.tokenType !== 'refresh' || typeof decoded.jti !== 'string' || !decoded.jti) {
     throw Object.assign(new Error('Refresh token không hợp lệ.'), { statusCode: 401 });
   }
-  const stored = await prisma.refreshToken.findUnique({ where: { jti: decoded.jti } });
-  if (
-    !stored ||
-    stored.revokedAt ||
-    stored.expiresAt <= new Date() ||
-    stored.tokenHash !== hashToken(raw) ||
-    stored.userId !== decoded.id
-  ) {
-    throw Object.assign(new Error('Refresh token đã hết hạn.'), { statusCode: 401 });
-  }
-  const user = await prisma.user.findUnique({ where: { id: stored.userId }, select: { id: true, role: true, isActive: true } });
-  if (!user || !user.isActive) {
-    throw Object.assign(new Error('Tài khoản không hoạt động.'), { statusCode: 403 });
-  }
-  await prisma.refreshToken.update({ where: { jti: decoded.jti }, data: { revokedAt: new Date() } });
-  const refreshToken = await issueRefreshToken(user.id);
-  return { accessToken: signAccessToken(user.id, user.role), refreshToken, userId: user.id, role: user.role };
+  const now = new Date();
+  return prisma.$transaction(async (tx) => {
+    // Revoke có điều kiện: chỉ hàng còn hiệu lực + đúng hash + đúng chủ mới revoke được.
+    // Song song 2 request: 1 thành công (count=1), 1 thất bại (count=0 -> 401).
+    const revoked = await tx.refreshToken.updateMany({
+      where: {
+        jti: decoded.jti,
+        userId: decoded.id,
+        revokedAt: null,
+        expiresAt: { gt: now },
+        tokenHash: hashToken(raw),
+      },
+      data: { revokedAt: now },
+    });
+    if (revoked.count === 0) {
+      throw Object.assign(new Error('Refresh token đã hết hạn.'), { statusCode: 401 });
+    }
+    const user = await tx.user.findUnique({ where: { id: decoded.id }, select: { id: true, role: true, isActive: true } });
+    if (!user || !user.isActive) {
+      throw Object.assign(new Error('Tài khoản không hoạt động.'), { statusCode: 403 });
+    }
+    const jti = crypto.randomUUID();
+    const refreshToken = jwt.sign({ id: user.id, tokenType: 'refresh', jti }, getJwtSecret(), {
+      algorithm: 'HS256',
+      expiresIn: '7d',
+    });
+    await tx.refreshToken.create({
+      data: {
+        jti,
+        userId: user.id,
+        tokenHash: hashToken(refreshToken),
+        expiresAt: new Date(now.getTime() + REFRESH_TTL_MS),
+        ip: ip?.slice(0, 45),
+        userAgent: userAgent?.slice(0, 255),
+      },
+    });
+    return { accessToken: signAccessToken(user.id, user.role), refreshToken, userId: user.id, role: user.role };
+  });
 }
 
 /** So mật khẩu, luôn tốn thời gian tương đương dù email có tồn tại hay không. */

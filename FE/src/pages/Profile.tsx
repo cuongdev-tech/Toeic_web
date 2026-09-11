@@ -14,14 +14,25 @@ export default function Profile() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let cancelled = false;
     fetchApi('/auth/profile')
       .then((response) => {
-        const user = response.data.user;
+        if (cancelled) return;
+        const user = response.data?.user || response.user;
+        if (!user) throw new Error('Không tải được hồ sơ.');
         setProfile(user);
         setFullName(user.fullName || '');
         setTargetScore(String(user.targetScore || 700));
       })
-      .finally(() => setLoading(false));
+      .catch((error: any) => {
+        if (!cancelled) setProfileMessage(error?.message || 'Không thể tải hồ sơ.');
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const submitProfile = async (event: React.FormEvent) => {
@@ -34,11 +45,14 @@ export default function Profile() {
         method: 'PATCH',
         body: JSON.stringify({ fullName: fullName.trim(), targetScore: target }),
       });
-      const user = response.data.user;
+      const user = response.data?.user || response.user;
+      if (!user) throw new Error('Máy chủ không trả hồ sơ.');
       setProfile(user);
       setFullName(user.fullName || '');
       setTargetScore(String(user.targetScore || 700));
-      localStorage.setItem('toeicTargetScore', String(user.targetScore || 700));
+      try {
+        localStorage.setItem('toeicTargetScore', String(user.targetScore || 700));
+      } catch { /* quota đầy: server đã lưu, lần sau load lại từ server */ }
       setProfileMessage(response.message || 'Cập nhật hồ sơ thành công.');
     } catch (error: any) {
       setProfileMessage(error.message || 'Không thể cập nhật hồ sơ.');

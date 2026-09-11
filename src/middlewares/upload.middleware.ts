@@ -25,7 +25,16 @@ export const spreadsheetUpload = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 10 * 1024 * 1024 },
   fileFilter: (_req, file, callback) => {
-    const allowed = new Set(['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel', 'text/csv']);
-    callback(null, allowed.has(file.mimetype) || /\.(xlsx|xls|csv)$/i.test(file.originalname));
+    // Strict MIME nhu mediaUpload: khong cho qua bang duoi file (spoof MIME de vuot filter).
+    const allowed = new Set([
+      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      'application/vnd.ms-excel',
+      'text/csv',
+    ]);
+    if (allowed.has(file.mimetype)) {
+      callback(null, true);
+      return;
+    }
+    callback(new Error(`Định dạng file không hỗ trợ: ${file.mimetype}. Chỉ chấp nhận Excel (.xlsx/.xls) hoặc CSV.`));
   },
 });

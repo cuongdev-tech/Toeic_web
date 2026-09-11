@@ -58,6 +58,9 @@ export function createRateLimit(options: LimitOptions) {
 /** Xóa bucket của limiter IP+path khi thao tác thành công (user hợp lệ không bị khóa oan). */
 export function clearRateLimit(req: Request): void {
   buckets.delete(`${clientKey(req)}:${req.path}`);
+  // Xóa kèm bucket per-email của chính email vừa đăng nhập thành công (không đụng bucket email khác).
+  const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
+  if (email) buckets.delete(`login-email:${email}`);
 }
 
 const MIN15 = 15 * 60 * 1000;
@@ -68,6 +71,18 @@ export const authRateLimit = createRateLimit({
   windowMs: MIN15,
   max: 10,
   message: 'Quá nhiều lần thử. Vui lòng thử lại sau 15 phút.',
+});
+
+// Đăng nhập theo từng email: xoay IP/NAT không bypass được brute-force 1 tài khoản.
+// clearRateLimit chỉ xóa đúng bucket email vừa login thành công nên không reset chéo.
+export const loginEmailLimit = createRateLimit({
+  windowMs: MIN15,
+  max: 10,
+  keyOf: (req: Request) => {
+    const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
+    return `login-email:${email || clientKey(req)}`;
+  },
+  message: 'Tài khoản này thử đăng nhập quá nhiều. Vui lòng thử lại sau 15 phút.',
 });
 
 // Quên mật khẩu: chống bomb mail nạn nhân + dò email theo từng địa chỉ.

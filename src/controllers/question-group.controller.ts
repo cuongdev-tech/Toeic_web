@@ -7,6 +7,16 @@ function fail(res: Response, log: unknown): void {
   res.status(500).json({ success: false, message: 'Không thể xử lý yêu cầu lúc này.' });
 }
 
+/** Audit best-effort: không ghi được log cũng không chặn nghiệp vụ chính. */
+async function audit(actorId: string | undefined, action: string, entityId: string, metadata?: unknown): Promise<void> {
+  if (!actorId) return;
+  try {
+    await prisma.auditLog.create({ data: { actorId, action, entity: 'QuestionGroup', entityId, metadata: metadata as any } });
+  } catch (e) {
+    console.error(`[audit] ${action} ${entityId} không ghi được log:`, e);
+  }
+}
+
 export const QuestionGroupController = {
   // 1. Tạo mới Group (Ví dụ: 1 bài nghe đoạn hội thoại Part 3)
   createGroup: async (req: Request, res: Response) => {
@@ -37,6 +47,7 @@ export const QuestionGroupController = {
           transcript: parsedTranscript.transcript,
         },
       });
+      await audit(req.user?.id, 'GROUP_CREATED', newGroup.id, { testId: testId ? String(testId) : null, part: part.part });
 
       return res.status(201).json({
         success: true,
@@ -128,10 +139,14 @@ export const QuestionGroupController = {
         }
       }
 
+      if (!Object.keys(data).length) {
+        return res.status(400).json({ success: false, message: 'Không có gì để cập nhật.' });
+      }
       const updatedGroup = await prisma.questionGroup.update({
         where: { id: id as string },
         data: data as any,
       });
+      await audit(req.user?.id, 'GROUP_UPDATED', updatedGroup.id, { fields: Object.keys(data) });
 
       return res.status(200).json({ success: true, message: 'Cập nhật thành công', data: updatedGroup });
     } catch (error: any) {
@@ -161,6 +176,7 @@ export const QuestionGroupController = {
         await prisma.question.updateMany({ where: { groupId: id as string }, data: { groupId: null } });
       }
       await prisma.questionGroup.delete({ where: { id: id as string } });
+      await audit(req.user?.id, 'GROUP_DELETED', id as string, { questionCount, forced: questionCount > 0 });
       return res.status(200).json({ success: true, message: 'Xóa Group thành công' });
     } catch (error: any) {
       if (error?.code === 'P2025') {

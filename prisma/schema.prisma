@@ -18,6 +18,13 @@ enum TestStatus {
   PUBLISHED
 }
 
+/// Dinh dang de thi: STANDARD = de chuan TOEIC 200 cau / 120 phut (Nghe 45 + Doc 75),
+/// CUSTOM = de luyen ngan tu chon so cau / thoi gian.
+enum TestFormat {
+  STANDARD
+  CUSTOM
+}
+
 enum AttemptStatus {
   IN_PROGRESS // Đang thi (dành cho Auto-save)
   SUBMITTED   // Đã nộp bài
@@ -170,6 +177,7 @@ model Test {
   description String?        @db.Text
   duration    Int            // Thời gian làm bài (Phút) - VD: 120
   status      TestStatus     @default(DRAFT)
+  format      TestFormat     @default(CUSTOM) // STANDARD = de chuan 200 cau / 120 phut, ep du so cau tung Part luc publish
   
   createdAt   DateTime       @default(now())
   updatedAt   DateTime       @updatedAt
@@ -213,6 +221,7 @@ model TestAttempt {
   deadlineAt        DateTime?       // Hạn nộp do SERVER chốt lúc start (startedAt + duration). Null với lượt cũ -> fallback startedAt + duration
   cheatWarningCount Int             @default(0) // Số lần chuyển tab/thoát full-screen
   isLate            Boolean         @default(false) // Nộp trong ân hạn sau deadline (vẫn tính điểm nhưng bị gắn cờ)
+  listeningDeadlineAt DateTime?     // Moc het gio phan Nghe (de STANDARD: startedAt + 45 phut). Qua moc nay dap an Part 1-4 bi khoa
 
   // TÍNH NĂNG 2 & 4: Điểm số và Phân tích tổng hợp
   listeningScore    Int?            // Điểm quy đổi (5-495)
@@ -235,6 +244,7 @@ model TestAttempt {
   @@index([status])
   @@index([userId, testId, status])
   @@index([startedAt])
+  @@index([submittedAt])
   @@map("test_attempts")
 }
 

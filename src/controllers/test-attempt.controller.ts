@@ -11,6 +11,8 @@ import {
   serverTimeRemaining,
 } from '../utils/attempt-timing';
 import { MAX_ANSWERS_PER_SYNC, isListeningPart, normalizeOption } from '../utils/exam-validation';
+import { STANDARD_LISTENING_MIN } from '../utils/toeic-standard';
+import { resolveListeningDeadline } from '../utils/toeic-standard';
 
 const UPSERT_CHUNK = 50;
 
@@ -87,6 +89,24 @@ function normalizeAnswerInput(
   return { ok: true, answers };
 }
 
+/**
+ * De STANDARD chia gio nhu thi that: het 45 phut phan Nghe thi khoa dap an Part 1-4.
+ * Dap an Nghe da autosave truoc moc khoa van giu; chi chan thay doi moi sau moc khoa.
+ */
+function isListeningLocked(
+  attempt: { startedAt: Date; listeningDeadlineAt: Date | null },
+  testFormat: string,
+  now: Date = new Date(),
+): boolean {
+  if (testFormat !== 'STANDARD') return false;
+  return now.getTime() > resolveListeningDeadline(attempt).getTime();
+}
+
+/** Moc het gio Nghe cho de STANDARD (startedAt + 45 phut). */
+function standardListeningDeadline(startedAt: Date): Date {
+  return new Date(startedAt.getTime() + STANDARD_LISTENING_MIN * 60 * 1000);
+}
+
 async function chunkedUpserts(
   tx: Prisma.TransactionClient,
   attemptId: string,
@@ -142,8 +162,10 @@ export const TestAttemptController = {
         orderBy: { startedAt: 'desc' },
       });
       const now = new Date();
+      // Chi flip ABANDONED khi qua ca an han nop (SUBMIT_GRACE_SEC): trong an han
+      // submit van chap nhan isLate, flip som se giet quyen nop muon cua hoc vien.
       const isExpired = (item: { startedAt: Date; deadlineAt: Date | null; test: { duration: number } }) =>
-        serverTimeRemaining(resolveDeadline(item, item.test.duration * 60), now) <= 0;
+        serverTimeRemaining(resolveDeadline(item, item.test.duration * 60), now) < -SUBMIT_GRACE_SEC;
       const expiredAttempts = activeAttempts.filter(isExpired);
       if (expiredAttempts.length) {
         await prisma.testAttempt.updateMany({
@@ -160,6 +182,17 @@ export const TestAttemptController = {
           deadline = new Date(existingAttempt.startedAt.getTime() + existingAttempt.test.duration * 60 * 1000);
           await prisma.testAttempt.update({ where: { id: existingAttempt.id }, data: { deadlineAt: deadline } });
         }
+        // Backfill moc het gio Nghe cho de STANDARD (luot cu chua co cot).
+        const resumeIsStandard = test.format === 'STANDARD';
+        let listeningDeadline: Date | null = null;
+        if (resumeIsStandard) {
+          listeningDeadline = existingAttempt.listeningDeadlineAt
+            ? new Date(existingAttempt.listeningDeadlineAt)
+            : standardListeningDeadline(existingAttempt.startedAt);
+          if (!existingAttempt.listeningDeadlineAt) {
+            await prisma.testAttempt.update({ where: { id: existingAttempt.id }, data: { listeningDeadlineAt: listeningDeadline } });
+          }
+        }
         const serverRemaining = Math.max(0, serverTimeRemaining(deadline, now));
         await prisma.testAttempt.update({ where: { id: existingAttempt.id }, data: { timeRemaining: serverRemaining } });
         const exam = await buildExamPayload(existingAttempt.testId, existingAttempt.answers);
@@ -169,11 +202,13 @@ export const TestAttemptController = {
             id: existingAttempt.id,
             timeRemaining: serverRemaining,
             deadlineAt: deadline.toISOString(),
+            listeningDeadlineAt: listeningDeadline ? listeningDeadline.toISOString() : null,
+            listeningLocked: resumeIsStandard && isListeningLocked(existingAttempt, test.format, now),
             serverTime: now.toISOString(),
             cheatWarningCount: existingAttempt.cheatWarningCount,
             answers: existingAttempt.answers,
             resumed: true,
-            test: { id: test.id, title: test.title, duration: test.duration, ...exam },
+            test: { id: test.id, title: test.title, duration: test.duration, format: test.format, ...exam },
           },
         });
         return;
@@ -188,6 +223,8 @@ export const TestAttemptController = {
 
       const durationSec = test.duration * 60;
       const deadlineAt = new Date(Date.now() + durationSec * 1000);
+      const isStandard = test.format === 'STANDARD';
+      const listeningDeadlineAt = isStandard ? standardListeningDeadline(new Date()) : null;
       let attempt;
       try {
         attempt = await prisma.testAttempt.create({
@@ -196,6 +233,7 @@ export const TestAttemptController = {
             user: { connect: { id: userId } },
             timeRemaining: durationSec,
             deadlineAt,
+            listeningDeadlineAt,
             status: 'IN_PROGRESS'
           }
         });
@@ -208,6 +246,9 @@ export const TestAttemptController = {
           });
           if (winner) {
             const winnerDeadline = winner.deadlineAt ? new Date(winner.deadlineAt) : deadlineAt;
+            const winnerListening = isStandard
+              ? (winner.listeningDeadlineAt ? new Date(winner.listeningDeadlineAt) : standardListeningDeadline(winner.startedAt))
+              : null;
             const exam = await buildExamPayload(winner.testId, winner.answers);
             res.status(200).json({
               success: true,
@@ -215,11 +256,13 @@ export const TestAttemptController = {
                 id: winner.id,
                 timeRemaining: Math.max(0, serverTimeRemaining(winnerDeadline)),
                 deadlineAt: winnerDeadline.toISOString(),
+                listeningDeadlineAt: winnerListening ? winnerListening.toISOString() : null,
+                listeningLocked: isStandard && isListeningLocked(winner, test.format),
                 serverTime: new Date().toISOString(),
                 cheatWarningCount: winner.cheatWarningCount,
                 answers: winner.answers,
                 resumed: true,
-                test: { id: test.id, title: test.title, duration: test.duration, ...exam },
+                test: { id: test.id, title: test.title, duration: test.duration, format: test.format, ...exam },
               },
             });
             return;
@@ -235,11 +278,13 @@ export const TestAttemptController = {
           id: attempt.id,
           timeRemaining: durationSec,
           deadlineAt: deadlineAt.toISOString(),
+          listeningDeadlineAt: listeningDeadlineAt ? listeningDeadlineAt.toISOString() : null,
+          listeningLocked: false,
           serverTime: new Date().toISOString(),
           cheatWarningCount: 0,
           answers: [],
           resumed: false,
-          test: { id: test.id, title: test.title, duration: test.duration, ...exam },
+          test: { id: test.id, title: test.title, duration: test.duration, format: test.format, ...exam },
         },
       });
     } catch (e: any) {
@@ -258,7 +303,7 @@ export const TestAttemptController = {
       // Gộp id+userId trong 1 query: vừa fix oracle 403/404, vừa không crash như findUnique + status
       const attempt = await prisma.testAttempt.findFirst({
         where: { id: attemptId, userId },
-        include: { test: { select: { duration: true } } },
+        include: { test: { select: { duration: true, format: true } } },
       });
       if (!attempt) { res.status(404).json({ success: false, message: 'Không tìm thấy lượt làm bài' }); return; }
       if (attempt.status !== AttemptStatus.IN_PROGRESS) { res.status(409).json({ success: false, message: 'Lượt làm bài không còn hoạt động' }); return; }
@@ -291,6 +336,18 @@ export const TestAttemptController = {
       const normalized = normalizeAnswerInput(answers, validIds);
       if (!normalized.ok) { res.status(400).json({ success: false, message: normalized.message }); return; }
 
+      // De STANDARD: qua moc 45 phut thi dap an Part 1-4 bi khoa (dap an Nghe da luu truoc do van giu).
+      const locked = isListeningLocked(attempt, attempt.test.format);
+      let syncable = normalized.answers;
+      if (locked && syncable.length) {
+        const partRows = await prisma.question.findMany({
+          where: { id: { in: syncable.map((a) => a.questionId) } },
+          select: { id: true, partNumber: true },
+        });
+        const readingIds = new Set(partRows.filter((q) => !isListeningPart(q.partNumber)).map((q) => q.id));
+        syncable = syncable.filter((a) => readingIds.has(a.questionId));
+      }
+
       await prisma.$transaction(async (tx) => {
         await tx.testAttempt.update({
           where: { id: attemptId },
@@ -299,14 +356,15 @@ export const TestAttemptController = {
             cheatWarningCount: mergedCheat,
           },
         });
-        await chunkedUpserts(tx, attemptId, normalized.answers, false);
+        await chunkedUpserts(tx, attemptId, syncable, false);
       });
 
       res.status(200).json({
         success: true,
-        message: 'Synced',
+        message: locked ? 'Đã hết giờ phần Nghe, chỉ còn lưu đáp án phần Đọc.' : 'Synced',
         serverRemaining,
         deadlineAt: deadline.toISOString(),
+        listeningLocked: locked,
         // Đạt ngưỡng cheat -> FE tự nộp bài ngay thay vì chờ hết giờ.
         forceSubmit: mergedCheat >= CHEAT_FORCE_SUBMIT_THRESHOLD,
       });
@@ -330,7 +388,7 @@ export const TestAttemptController = {
       // findFirst gộp id+userId: attacker không phân biệt được attempt của người khác vs không tồn tại
       const attempt = await prisma.testAttempt.findFirst({
         where: { id: attemptId, userId },
-        include: { test: { select: { duration: true } } },
+        include: { test: { select: { duration: true, format: true } } },
       });
       if (!attempt) { res.status(404).json({ success: false, message: 'Không tìm thấy lượt làm bài' }); return; }
 
@@ -382,6 +440,16 @@ export const TestAttemptController = {
       const normalized = normalizeAnswerInput(answers, validIds);
       if (!normalized.ok) { res.status(400).json({ success: false, message: normalized.message }); return; }
 
+      // De STANDARD qua moc 45 phut: dap an Nghe gui kem bi loai (diem Nghe lay tu autosave truoc moc khoa).
+      const submitLocked = isListeningLocked(attempt, attempt.test.format);
+      let submittable = normalized.answers;
+      if (submitLocked && submittable.length) {
+        const readingIds = new Set(
+          correctQuestions.filter(({ question }) => !isListeningPart(question.partNumber)).map(({ question }) => question.id),
+        );
+        submittable = submittable.filter((a) => readingIds.has(a.questionId));
+      }
+
       // Gộp đáp án autosave (sync) với bài nộp: body đè lên autosave theo từng câu.
       // Mạng rớt/FE gửi thiếu không còn làm mất điểm oan; attacker gửi answers=[] cũng không xóa được công sức.
       const stored = await prisma.attemptAnswer.findMany({
@@ -392,7 +460,7 @@ export const TestAttemptController = {
       for (const row of stored) {
         if (validIds.has(row.questionId)) merged.set(row.questionId, row.selectedOption);
       }
-      for (const ans of normalized.answers) merged.set(ans.questionId, ans.selectedOption);
+      for (const ans of submittable) merged.set(ans.questionId, ans.selectedOption);
 
       let listeningCorrect = 0;
       let readingCorrect = 0;
@@ -479,6 +547,7 @@ export const TestAttemptController = {
           cheatCount: mergedCheat,
           cheatFlagged: mergedCheat >= CHEAT_FLAG_THRESHOLD,
           isLate,
+          listeningLocked: submitLocked,
           serverRemaining: Math.max(0, serverRemaining),
         }
       });
@@ -574,51 +643,104 @@ export const TestAttemptController = {
         return;
       }
 
-      const { status, from, to, minScore, maxScore } = req.query;
+      const { status, from, to, minScore, maxScore, testId, page, limit } = req.query;
       const where: Prisma.TestAttemptWhereInput = { userId };
       if (status === 'IN_PROGRESS' || status === 'SUBMITTED' || status === 'ABANDONED') {
         where.status = status;
       }
-      if (minScore || maxScore) {
-        const scoreFilter: Prisma.IntNullableFilter = {};
-        if (minScore) scoreFilter.gte = Number(minScore);
-        if (maxScore) scoreFilter.lte = Number(maxScore);
-        where.totalScore = scoreFilter;
+      // Validate filter số/ngày: giá trị rác trả 400 thay vì NaN/Invalid Date gây 500 Prisma.
+      if ((minScore !== undefined && minScore !== '') || (maxScore !== undefined && maxScore !== '')) {
+        where.totalScore = {};
       }
+      if (minScore !== undefined && minScore !== '') {
+        const min = Number(minScore);
+        if (!Number.isFinite(min) || min < 0 || min > 990) {
+          res.status(400).json({ success: false, message: 'minScore phải từ 0 đến 990.' });
+          return;
+        }
+        (where.totalScore as Prisma.IntNullableFilter).gte = Math.floor(min);
+      }
+      if (maxScore !== undefined && maxScore !== '') {
+        const max = Number(maxScore);
+        if (!Number.isFinite(max) || max < 0 || max > 990) {
+          res.status(400).json({ success: false, message: 'maxScore phải từ 0 đến 990.' });
+          return;
+        }
+        (where.totalScore as Prisma.IntNullableFilter).lte = Math.floor(max);
+      }
+      if (minScore !== undefined && maxScore !== undefined && minScore !== '' && maxScore !== ''
+        && Number(minScore) > Number(maxScore)) {
+        res.status(400).json({ success: false, message: 'minScore không được lớn hơn maxScore.' });
+        return;
+      }
+      if (testId) where.testId = String(testId);
       if (from || to) {
         const dateFilter: Prisma.DateTimeFilter = {};
-        if (from) dateFilter.gte = new Date(String(from));
+        if (from) {
+          const start = new Date(`${String(from)}T00:00:00+07:00`);
+          if (Number.isNaN(start.getTime())) {
+            res.status(400).json({ success: false, message: 'from không phải ngày hợp lệ (YYYY-MM-DD).' });
+            return;
+          }
+          dateFilter.gte = start;
+        }
         if (to) {
-          const end = new Date(String(to));
-          end.setHours(23, 59, 59, 999);
+          // Hết ngày theo giờ VN (+07:00), không dùng setHours local của server (lệch UTC).
+          const end = new Date(`${String(to)}T23:59:59.999+07:00`);
+          if (Number.isNaN(end.getTime())) {
+            res.status(400).json({ success: false, message: 'to không phải ngày hợp lệ (YYYY-MM-DD).' });
+            return;
+          }
           dateFilter.lte = end;
         }
         where.startedAt = dateFilter;
       }
+      const pageNum = req.query.page === undefined || req.query.page === '' ? 1 : Math.floor(Number(page));
+      const limitNum = req.query.limit === undefined || req.query.limit === '' ? 20 : Math.floor(Number(limit));
+      if (!Number.isFinite(pageNum) || pageNum < 1) {
+        res.status(400).json({ success: false, message: 'page phải là số nguyên >= 1.' });
+        return;
+      }
+      if (!Number.isFinite(limitNum) || limitNum < 1 || limitNum > 100) {
+        res.status(400).json({ success: false, message: 'limit phải từ 1 đến 100.' });
+        return;
+      }
 
-      const attempts = await prisma.testAttempt.findMany({
-        where,
-        include: {
-          test: {
-            select: { title: true, duration: true }
-          }
-        },
-        orderBy: { startedAt: 'desc' }
-      });
+      const [total, attempts] = await Promise.all([
+        prisma.testAttempt.count({ where }),
+        prisma.testAttempt.findMany({
+          where,
+          include: {
+            test: {
+              select: { title: true, duration: true }
+            }
+          },
+          orderBy: { startedAt: 'desc' },
+          skip: (pageNum - 1) * limitNum,
+          take: limitNum,
+        }),
+      ]);
 
       const now = new Date();
+      // Giong startTest: chi flip khi qua an han, giu cua so nop muon isLate cho submit.
       const staleAttempts = attempts.filter(
         (attempt) =>
           attempt.status === AttemptStatus.IN_PROGRESS &&
           attempt.test?.duration &&
-          serverTimeRemaining(resolveDeadline(attempt, attempt.test.duration * 60), now) <= 0,
+          serverTimeRemaining(resolveDeadline(attempt, attempt.test.duration * 60), now) < -SUBMIT_GRACE_SEC,
       );
       if (staleAttempts.length) {
         await prisma.testAttempt.updateMany({ where: { id: { in: staleAttempts.map((attempt) => attempt.id) } }, data: { status: AttemptStatus.ABANDONED, timeRemaining: 0 } });
         staleAttempts.forEach((attempt) => { attempt.status = AttemptStatus.ABANDONED; });
       }
 
-      res.status(200).json({ success: true, data: { attempts } });
+      res.status(200).json({
+        success: true,
+        data: {
+          attempts,
+          pagination: { page: pageNum, limit: limitNum, total, totalPages: Math.ceil(total / limitNum) },
+        },
+      });
     } catch (error: any) {
       fail(res, `Lỗi getMyHistory: ${error?.message}`);
     }

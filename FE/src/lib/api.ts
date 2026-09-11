@@ -11,6 +11,66 @@ export class ApiError extends Error {
   }
 }
 
+// ---- Session storage: "Ghi nhớ đăng nhập" thật ----
+// persistent (checkbox) -> localStorage (giữ 7 ngày theo refresh token).
+// Không check -> sessionStorage (đóng tab là hết phiên).
+function safeGet(storage: Storage, key: string): string | null {
+  try {
+    return storage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+export function getAccessToken(): string | null {
+  return safeGet(localStorage, 'token') || safeGet(sessionStorage, 'token');
+}
+
+export function getRefreshToken(): string | null {
+  return safeGet(localStorage, 'refreshToken') || safeGet(sessionStorage, 'refreshToken');
+}
+
+export function getStoredUserRaw(): string | null {
+  return safeGet(localStorage, 'user') || safeGet(sessionStorage, 'user');
+}
+
+export function setSession(
+  data: { token: string; refreshToken?: string | null; user?: unknown },
+  persistent: boolean,
+): void {
+  const primary = persistent ? localStorage : sessionStorage;
+  const secondary = persistent ? sessionStorage : localStorage;
+  try {
+    secondary.removeItem('token');
+    secondary.removeItem('refreshToken');
+    secondary.removeItem('user');
+  } catch { /* bỏ qua */ }
+  try {
+    primary.setItem('token', data.token);
+    if (data.refreshToken) primary.setItem('refreshToken', data.refreshToken);
+    if (data.user !== undefined) primary.setItem('user', JSON.stringify(data.user));
+  } catch { /* quota đầy: phiên hiện tại vẫn dùng được trong RAM */ }
+}
+
+/** Refresh token đang nằm ở đâu thì rotation ghi đè đúng chỗ đó. */
+function refreshTokenStore(): Storage {
+  try {
+    if (localStorage.getItem('refreshToken')) return localStorage;
+    if (sessionStorage.getItem('refreshToken')) return sessionStorage;
+  } catch { /* bỏ qua */ }
+  return localStorage;
+}
+
+export function clearSession(): void {
+  for (const store of [localStorage, sessionStorage]) {
+    try {
+      store.removeItem('token');
+      store.removeItem('refreshToken');
+      store.removeItem('user');
+    } catch { /* bỏ qua */ }
+  }
+}
+
 function redirectToLogin() {
   try {
     if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
@@ -45,7 +105,7 @@ function pickRefreshToken(data: any): string | null {
 }
 
 export async function fetchApi(endpoint: string, options: RequestInit = {}) {
-  const token = localStorage.getItem('token');
+  const token = getAccessToken();
 
   const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers = new Headers(options.headers || {});
@@ -76,8 +136,9 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
     );
   }
 
-  if ((response.status === 401 || response.status === 403) && endpoint !== '/auth/login' && endpoint !== '/auth/refresh') {
-    const refreshToken = localStorage.getItem('refreshToken');
+  // Chỉ 401 mới refresh (403 là cấm quyền — refresh cũng vô ích, tránh spam /auth/refresh).
+  if (response.status === 401 && endpoint !== '/auth/login' && endpoint !== '/auth/refresh' && endpoint !== '/auth/logout') {
+    const refreshToken = getRefreshToken();
     if (refreshToken) {
       try {
         const refreshResponse = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
@@ -90,8 +151,11 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
           const newToken = pickToken(refreshData);
           const newRefresh = pickRefreshToken(refreshData);
           if (newToken) {
-            localStorage.setItem('token', newToken);
-            if (newRefresh) localStorage.setItem('refreshToken', newRefresh);
+            try {
+              const store = refreshTokenStore();
+              store.setItem('token', newToken);
+              if (newRefresh) store.setItem('refreshToken', newRefresh);
+            } catch { /* quota: vẫn dùng token mới cho request hiện tại */ }
             headers.set('Authorization', `Bearer ${newToken}`);
             try {
               response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, { ...options, headers });
@@ -101,15 +165,16 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
             }
           }
         } else if (refreshResponse.status === 401 || refreshResponse.status === 403) {
-          localStorage.removeItem('token');
-          localStorage.removeItem('refreshToken');
-          localStorage.removeItem('user');
+          clearSession();
           redirectToLogin();
         }
       } catch {
         // Lỗi mạng khi refresh: giữ response 401 gốc để xử lý bên dưới.
       }
-    } else if (response.status === 401) {
+    } else {
+      // 401 mà không còn refresh token: token hỏng phải xóa ngay nếu không lần sau
+      // isTokenUsable() vẫn true (JWT chưa exp) gây loop 401.
+      clearSession();
       redirectToLogin();
     }
   }

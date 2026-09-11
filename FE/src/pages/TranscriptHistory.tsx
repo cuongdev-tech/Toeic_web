@@ -10,6 +10,7 @@ const ScoreHistoryChart = lazy(() => import('../components/charts/ScoreHistoryCh
 export default function TranscriptHistory() {
   const [attempts, setAttempts] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetching, setFetching] = useState(false);
   const [status, setStatus] = useState('');
   const [minScore, setMinScore] = useState('');
   const [maxScore, setMaxScore] = useState('');
@@ -27,9 +28,14 @@ export default function TranscriptHistory() {
     return () => clearTimeout(t);
   }, [minScore, maxScore]);
 
+  // Lần đầu loader toàn trang; đổi filter chỉ loading inline (giữ scroll, hết flicker).
+  const firstLoadRef = React.useRef(true);
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const isFirst = firstLoadRef.current;
+    firstLoadRef.current = false;
+    if (isFirst) setLoading(true);
+    else setFetching(true);
     const loadHistory = async () => {
       try {
         const params = new URLSearchParams();
@@ -44,7 +50,10 @@ export default function TranscriptHistory() {
       } catch (error) {
         if (!cancelled) console.error('Lỗi tải lịch sử thi:', error);
       } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) {
+          setLoading(false);
+          setFetching(false);
+        }
       }
     };
     loadHistory();
@@ -125,7 +134,8 @@ export default function TranscriptHistory() {
         </section>
       )}
 
-      <div className="card p-4 flex flex-wrap gap-3">
+      <div className="card p-4 flex flex-wrap gap-3 items-center">
+        {fetching && <span className="text-xs text-slate-500" aria-live="polite">Đang cập nhật...</span>}
         <select value={status} onChange={(event) => setStatus(event.target.value)} className="input w-auto" aria-label="Lọc trạng thái">
           <option value="">Tất cả trạng thái</option><option value="SUBMITTED">Đã nộp</option><option value="IN_PROGRESS">Đang làm</option><option value="ABANDONED">Đã bỏ</option>
         </select>

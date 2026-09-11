@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { API_BASE_URL, fetchApi } from '../lib/api';
+import { API_BASE_URL, fetchApi, getAccessToken } from '../lib/api';
 import { 
   Clock, 
   AlertTriangle, 
@@ -42,14 +42,19 @@ export default function TestRoom() {
   // --- STATES ---
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [testInfo, setTestInfo] = useState<{ title: string; duration: number } | null>(null);
+  const [testInfo, setTestInfo] = useState<{ title: string; duration: number; format?: string } | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [attemptId, setAttemptId] = useState<string | null>(null);
-  
+
   const [answers, setAnswers] = useState<AnswerState[]>([]);
   const [timeLeft, setTimeLeft] = useState<number>(0);
   const [cheatCount, setCheatCount] = useState<number>(0);
   const [savedQuestionIds, setSavedQuestionIds] = useState<string[]>([]);
+  // Đề STANDARD chia giờ như thi thật: hết 45' phần Nghe thì khóa đáp án Part 1-4.
+  const [testFormat, setTestFormat] = useState<'STANDARD' | 'CUSTOM'>('CUSTOM');
+  const [listeningLocked, setListeningLocked] = useState(false);
+  const [listeningLeft, setListeningLeft] = useState<number | null>(null);
+  const listeningDeadlineRef = useRef<number>(0);
   
   // Modal states
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -82,8 +87,9 @@ export default function TestRoom() {
         const testRes = await fetchApi(`/tests/${testId}`);
         if (!testRes.success && testRes.status !== 'success') throw new Error(testRes.message || 'Không tải được đề thi.');
         
-        const data = testRes.data.test || testRes.data; 
-        setTestInfo({ title: data.title, duration: data.duration });
+        const data = testRes.data.test || testRes.data;
+        setTestInfo({ title: data.title, duration: data.duration, format: data.format });
+        if (data.format === 'STANDARD') setTestFormat('STANDARD');
         
         
         const rawQuestions = data.questions || [];
@@ -104,6 +110,15 @@ export default function TestRoom() {
           ? new Date(attempt.deadlineAt).getTime()
           : Date.now() - skew + (attempt.timeRemaining ?? data.duration * 60) * 1000;
         deadlineAtRef.current = deadlineMs;
+        const attemptFormat = (attempt.test?.format || data.format) === 'STANDARD' ? 'STANDARD' : 'CUSTOM';
+        setTestFormat(attemptFormat);
+        if (attempt.listeningDeadlineAt) {
+          listeningDeadlineRef.current = new Date(attempt.listeningDeadlineAt).getTime();
+        } else if (attemptFormat === 'STANDARD') {
+          // Fallback lượt cũ thiếu mốc Nghe: phần Nghe 45' đầu của tổng 120' => hết trước deadline 75'.
+          listeningDeadlineRef.current = deadlineMs - 75 * 60 * 1000;
+        }
+        if (attempt.listeningLocked) setListeningLocked(true);
         const initialTime = Math.max(0, Math.floor((deadlineMs - (Date.now() - skew)) / 1000));
         let restoredAnswers = (attempt.answers || []).filter((answer: AnswerState) => answer.selectedOption);
         const attemptDraftKey = draftKeyFor(attempt.id);
@@ -228,6 +243,12 @@ export default function TestRoom() {
     const tick = () => {
       const remaining = Math.max(0, Math.floor((deadlineAtRef.current - (Date.now() - clockSkewRef.current)) / 1000));
       setTimeLeft(remaining);
+      // Đề chuẩn: đồng hồ Nghe riêng — hết 45' thì khóa Part 1-4 (vẫn làm tiếp phần Đọc).
+      if (testFormat === 'STANDARD' && listeningDeadlineRef.current) {
+        const listenLeft = Math.max(0, Math.floor((listeningDeadlineRef.current - (Date.now() - clockSkewRef.current)) / 1000));
+        setListeningLeft(listenLeft);
+        if (listenLeft <= 0) setListeningLocked(true);
+      }
       if (remaining <= 0) void handleSubmit(true); // Hết giờ (giờ server) -> tự động nộp
     };
     tick();
@@ -235,7 +256,7 @@ export default function TestRoom() {
 
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, attemptId, submitting]);
+  }, [loading, attemptId, submitting, testFormat]);
 
   useEffect(() => {
     if (!attemptId || submitting) return;
@@ -252,7 +273,7 @@ export default function TestRoom() {
     if (!attemptId || submitting) return;
 
     const saveBeforeExit = () => {
-      const token = localStorage.getItem('token');
+      const token = getAccessToken();
       if (!token) return;
       void fetch(`${API_BASE_URL}/tests/attempts/${attemptId}/sync`, {
         method: 'PATCH',
@@ -289,6 +310,7 @@ export default function TestRoom() {
           const ms = new Date(res.deadlineAt).getTime();
           if (Number.isFinite(ms)) deadlineAtRef.current = ms;
         }
+        if (res?.listeningLocked) setListeningLocked(true);
         // Server hết giờ hoặc cheat vượt ngưỡng -> nộp ngay, không chờ timer.
         if (res?.forceSubmit) void handleSubmit(true);
         else if (typeof res?.serverRemaining === 'number') {
@@ -348,7 +370,18 @@ export default function TestRoom() {
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
-  const parseOptions = (optionsInput: unknown): string[] => {
+  // Phụ trách phát audio: trong phòng thi nhiều đoạn audio, play đoạn mới thì dừng các đoạn khác.
+  const pauseOtherAudios = (current: HTMLAudioElement) => {
+    document.querySelectorAll('audio').forEach((el) => {
+      if (el !== current && !el.paused) {
+        try {
+          el.pause();
+        } catch { /* bỏ qua */ }
+      }
+    });
+  };
+
+  const parseOptions = (optionsInput: unknown): string[] | null => {
     const normalize = (value: unknown): string => {
       if (typeof value === 'string') return value;
       if (value && typeof value === 'object') {
@@ -360,16 +393,23 @@ export default function TestRoom() {
       }
       return String(value ?? '');
     };
-    if (Array.isArray(optionsInput)) return optionsInput.map(normalize).filter(Boolean);
+    // Trả null khi dữ liệu hỏng để UI báo rõ thay vì render câu không đáp án (mất đáp án im lặng).
+    if (Array.isArray(optionsInput)) {
+      const list = optionsInput.map(normalize).filter(Boolean);
+      return list.length ? list : null;
+    }
     if (typeof optionsInput === 'string') {
       try {
         const parsed = JSON.parse(optionsInput);
-        if (Array.isArray(parsed)) return parsed.map(normalize).filter(Boolean);
+        if (Array.isArray(parsed)) {
+          const list = parsed.map(normalize).filter(Boolean);
+          return list.length ? list : null;
+        }
       } catch {
-        return [];
+        return null;
       }
     }
-    return [];
+    return null;
   };
 
   if (loading) {
@@ -402,7 +442,16 @@ export default function TestRoom() {
             </h1>
           </div>
           
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3 sm:gap-6">
+            {testFormat === 'STANDARD' && (
+              <div
+                title={listeningLocked ? 'Đã hết 45 phút phần Nghe — đáp án Part 1-4 đã chốt' : 'Phần Nghe (Part 1-4) còn lại — hết giờ sẽ chốt đáp án Nghe, vẫn làm tiếp phần Đọc'}
+                className={`flex items-center gap-2 font-mono text-base sm:text-xl font-bold px-3 sm:px-4 py-1.5 rounded-lg ${listeningLocked || (listeningLeft !== null && listeningLeft < 300) ? 'bg-danger-50 text-danger-600' : 'bg-info-50 text-info-600'}`}
+              >
+                <Volume2 className="w-5 h-5" />
+                {listeningLocked ? 'Nghe: hết giờ' : `Nghe ${formatTime(listeningLeft ?? 45 * 60)}`}
+              </div>
+            )}
             <div title="Giờ thi do server quản lý — chỉnh đồng hồ máy không kéo dài được giờ làm bài" className={`flex items-center gap-2 font-mono text-xl font-bold px-4 py-1.5 rounded-lg ${timeLeft < 300 ? 'bg-danger-50 text-danger-600' : 'bg-slate-100 text-slate-700'}`}>
               <Clock className="w-5 h-5" />
               {formatTime(timeLeft)}
@@ -425,6 +474,11 @@ export default function TestRoom() {
         
         {/* CỘT TRÁI: NỘI DUNG THI (70%) */}
         <div className="flex-1 w-full lg:w-[70%] space-y-8 pb-32 lg:pb-0">
+          {listeningLocked && (
+            <div className="card border-danger-200 bg-danger-50 text-danger-700 text-sm font-medium" role="status">
+              Đã hết 45 phút phần Nghe — đáp án Part 1–4 đã được chốt theo giờ hệ thống. Bạn vẫn làm tiếp phần Đọc bình thường.
+            </div>
+          )}
           {questions.map((q, index) => {
             // Xác định xem câu hỏi này có cần hiển thị Audio hoặc Passage mới không
             const prevQ = questions[index - 1];
@@ -444,7 +498,12 @@ export default function TestRoom() {
                     
                     {q.group?.audioUrl && (
                       <div className="mb-4">
-                        <audio controls controlsList="nodownload" className="w-full h-12 outline-none">
+                        <audio
+                          controls
+                          controlsList="nodownload"
+                          className="w-full h-12 outline-none"
+                          onPlay={(e) => pauseOtherAudios(e.currentTarget)}
+                        >
                           <source src={q.group.audioUrl} type="audio/mpeg" />
                           Trình duyệt của bạn không hỗ trợ thẻ audio.
                         </audio>
@@ -479,26 +538,36 @@ export default function TestRoom() {
                         {savedQuestionIds.includes(q.id) ? 'Đã lưu vào từ vựng' : 'Lưu từ/cụm từ'}
                       </button>
                       <div className="space-y-3">
-                        {parsedOptions.map((optionText, optIdx) => {
+                        {parsedOptions === null && (
+                          <p className="text-sm text-danger-600 bg-danger-50 border border-danger-200 rounded-inner p-3" role="alert">
+                            Câu hỏi này bị lỗi định dạng đáp án — đáp án của bạn sẽ không được tính. Hãy báo quản trị viên.
+                          </p>
+                        )}
+                        {(parsedOptions ?? []).map((optionText, optIdx) => {
                           // Strict: chỉ nhận prefix "A. "/"(B)"..., không đoán từ chữ đầu
                           // ("Despite..." không phải đáp án A — fallback theo vị trí).
                           const letterMatch = optionText.match(/^\s*\(?([A-D])[\.\):\-]/);
                           const letter = letterMatch ? letterMatch[1] : String.fromCharCode(65 + optIdx);
                           const isSelected = getSelectedOption(q.id) === letter;
+                          const lockedQuestion = listeningLocked && q.partNumber >= 1 && q.partNumber <= 4;
                           return (
-                            <label 
-                              key={optIdx} 
-                              className={`flex items-center p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                                isSelected 
-                                  ? 'border-primary-600 bg-primary-50/50' 
+                            <label
+                              key={optIdx}
+                              title={lockedQuestion ? 'Đã hết giờ phần Nghe — đáp án câu này đã chốt' : undefined}
+                              className={`flex items-center p-4 rounded-xl border-2 transition-all ${
+                                lockedQuestion ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
+                              } ${
+                                isSelected
+                                  ? 'border-primary-600 bg-primary-50/50'
                                   : 'border-slate-100 hover:border-primary-200 hover:bg-slate-50'
                               }`}
                             >
-                              <input 
-                                type="radio" 
-                                name={`question-${q.id}`} 
+                              <input
+                                type="radio"
+                                name={`question-${q.id}`}
                                 className="hidden"
                                 checked={isSelected}
+                                disabled={lockedQuestion}
                                 onChange={() => handleSelectAnswer(q.id, letter)}
                               />
                               <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center mr-4 shrink-0 transition-colors ${

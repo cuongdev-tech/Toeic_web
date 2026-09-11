@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
+import { clearSession, getAccessToken, getStoredUserRaw } from './lib/api';
 import ChartLoading from './components/ChartLoading';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -38,13 +39,13 @@ function PageFallback() {
 }
 
 function isTokenUsable(): boolean {
-  const token = localStorage.getItem('token');
+  const token = getAccessToken();
   if (!token) return false;
   // Guard UX: loại token hết hạn ở client (BE vẫn verify thật bằng JWT + isActive).
   try {
     const payload = JSON.parse(atob(token.split('.')[1] || ''));
     if (payload?.exp && Date.now() / 1000 > payload.exp) {
-      localStorage.removeItem('token');
+      clearSession();
       return false;
     }
   } catch { /* token lạ: để BE từ chối, không chặn cứng ở đây */ }
@@ -72,7 +73,7 @@ const PrivateRoute = ({ children }: { children: React.ReactNode }) => {
 
 function getStoredUser(): { role?: string; isAdmin?: boolean } | null {
   try {
-    const item = localStorage.getItem('user');
+    const item = getStoredUserRaw();
     if (!item || item === 'undefined') return null;
     return JSON.parse(item);
   } catch {
@@ -130,7 +131,8 @@ export default function App() {
                 </PublicRoute>
               } 
             />
-            <Route path="/forgot-password" element={<PublicRoute><PasswordReset /></PublicRoute>} />
+            {/* Không bọc PublicRoute: người đang đăng nhập mở link reset từ email vẫn phải thấy form. */}
+            <Route path="/forgot-password" element={<PasswordReset />} />
             <Route 
               path="/register" 
               element={

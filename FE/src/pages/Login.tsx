@@ -1,11 +1,12 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, ArrowRight, Loader2, AlertCircle } from 'lucide-react';
-import { fetchApi } from '../lib/api';
+import { fetchApi, setSession } from '../lib/api';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const navigate = useNavigate();
@@ -32,10 +33,13 @@ export default function Login() {
       const finalUser = res.user || res.data?.user;
 
       if (res.success && finalToken) {
-        localStorage.setItem('token', finalToken);
-        if (res.refreshToken || res.data?.refreshToken) localStorage.setItem('refreshToken', res.refreshToken || res.data.refreshToken);
-        localStorage.setItem('user', JSON.stringify(finalUser));
-        navigate('/tests');
+        // Ghi nhớ đăng nhập: check -> localStorage (giữ 7 ngày), bỏ check -> sessionStorage (đóng tab là hết).
+        setSession(
+          { token: finalToken, refreshToken: res.refreshToken || res.data?.refreshToken || null, user: finalUser },
+          remember,
+        );
+        const role = (finalUser as any)?.role;
+        navigate(role === 'ADMIN' ? '/dashboard' : '/tests');
       } else {
         setError(res.message || 'Đăng nhập thất bại, không nhận được dữ liệu từ Server!');
       }
@@ -110,17 +114,19 @@ export default function Login() {
           </div>
 
           <div className="flex items-center justify-between">
-            <div className="flex items-center">
-              <input
-                id="remember-me"
-                name="remember-me"
-                type="checkbox"
-                className="h-4 w-4 text-primary-600 focus:ring-primary-600 border-slate-300 rounded"
-              />
-              <label htmlFor="remember-me" className="ml-2 block text-sm text-slate-700">
-                Ghi nhớ đăng nhập
-              </label>
-            </div>
+              <div className="flex items-center">
+                <input
+                  id="remember-me"
+                  name="remember-me"
+                  type="checkbox"
+                  checked={remember}
+                  onChange={(e) => setRemember(e.target.checked)}
+                  className="h-4 w-4 text-primary-600 focus:ring-primary-600 border-slate-300 rounded"
+                />
+                <label htmlFor="remember-me" className="ml-2 block text-sm text-slate-700">
+                  Ghi nhớ đăng nhập
+                </label>
+              </div>
             <div className="text-sm">
               <Link to="/forgot-password" className="font-medium text-primary-600 hover:text-primary-500">
                 Quên mật khẩu?

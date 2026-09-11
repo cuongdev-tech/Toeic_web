@@ -71,7 +71,8 @@ export const TranscriptController = {
   /**
    * GET /api/question-groups/:groupId/transcript
    * Lấy chi tiết đoạn văn, audio và Transcript để Frontend render giao diện Karaoke Sync.
-   * Chống lộ đề: nhóm phải thuộc đề PUBLISHED và user phải có lượt làm (hoặc là admin).
+   * Chống lộ đề + chống gian lận Nghe: nhóm phải thuộc đề PUBLISHED và user phải
+   * ĐÃ NỘP bài (IN_PROGRESS đọc được transcript là gian lận phần Nghe). Admin xem được mọi nhóm.
    */
   getTranscript: async (req: Request, res: Response) => {
     try {
@@ -102,11 +103,11 @@ export const TranscriptController = {
       }
       if (req.user?.role !== 'ADMIN') {
         const attempt = await prisma.testAttempt.findFirst({
-          where: { userId: req.user!.id, testId: test.id },
+          where: { userId: req.user!.id, testId: test.id, status: 'SUBMITTED' },
           select: { id: true },
         });
         if (!attempt) {
-          return res.status(403).json({ success: false, message: 'Bạn cần bắt đầu làm đề mới được xem transcript.' });
+          return res.status(403).json({ success: false, message: 'Bạn cần nộp bài mới được xem transcript.' });
         }
       }
 

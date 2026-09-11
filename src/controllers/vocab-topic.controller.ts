@@ -1,6 +1,17 @@
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
 
+/** Audit best-effort cho thao tác kho từ chung của admin. */
+async function audit(req: Request, action: string, entityId: string, metadata?: unknown): Promise<void> {
+  const actorId = req.user?.id;
+  if (!actorId) return;
+  try {
+    await prisma.auditLog.create({ data: { actorId, action, entity: 'VocabTopic', entityId, metadata: metadata as any } });
+  } catch (e) {
+    console.error(`[audit] ${action} ${entityId} không ghi được log:`, e);
+  }
+}
+
 export class VocabTopicController {
   // ---- Admin: danh sách chủ đề kèm số từ ----
   static async listTopics(_req: Request, res: Response, next: NextFunction): Promise<void> {
@@ -20,6 +31,7 @@ export class VocabTopicController {
       const topic = await prisma.vocabTopic.create({
         data: { title, description: typeof req.body.description === 'string' ? req.body.description.trim() || null : null },
       });
+      await audit(req, 'TOPIC_CREATED', topic.id, { title });
       res.status(201).json({ status: 'success', success: true, data: { topic } });
     } catch (error) { next(error); }
   }
@@ -36,6 +48,7 @@ export class VocabTopicController {
         data.description = String(req.body.description).trim() || null;
       }
       const topic = await prisma.vocabTopic.update({ where: { id: String(req.params.id) }, data });
+      await audit(req, 'TOPIC_UPDATED', topic.id, { fields: Object.keys(data) });
       res.status(200).json({ status: 'success', success: true, data: { topic } });
     } catch (error) { next(error); }
   }
@@ -43,6 +56,7 @@ export class VocabTopicController {
   static async deleteTopic(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       await prisma.vocabTopic.delete({ where: { id: String(req.params.id) } });
+      await audit(req, 'TOPIC_DELETED', String(req.params.id));
       res.status(200).json({ status: 'success', success: true, message: 'Đã xóa chủ đề (kèm các từ bên trong).' });
     } catch (error) { next(error); }
   }
@@ -80,6 +94,7 @@ export class VocabTopicController {
             example: typeof req.body.example === 'string' && req.body.example.trim() ? req.body.example.trim().slice(0, 1000) : null,
           },
         });
+        await audit(req, 'TOPIC_WORD_ADDED', created.id, { topicId, word });
         res.status(201).json({ status: 'success', success: true, data: { word: created } });
       } catch (e: any) {
         if (e?.code === 'P2002') { res.status(409).json({ status: 'error', success: false, message: 'Từ này đã có trong chủ đề.' }); return; }
@@ -115,6 +130,7 @@ export class VocabTopicController {
       if (!Object.keys(data).length) { res.status(400).json({ status: 'error', success: false, message: 'Không có gì để cập nhật.' }); return; }
       try {
         const updated = await prisma.topicWord.update({ where: { id: wordId }, data });
+        await audit(req, 'TOPIC_WORD_UPDATED', wordId, { fields: Object.keys(data) });
         res.status(200).json({ status: 'success', success: true, data: { word: updated } });
       } catch (e: any) {
         if (e?.code === 'P2002') { res.status(409).json({ status: 'error', success: false, message: 'Từ này đã có trong chủ đề.' }); return; }
@@ -126,6 +142,7 @@ export class VocabTopicController {
   static async deleteWord(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       await prisma.topicWord.delete({ where: { id: String(req.params.wordId) } });
+      await audit(req, 'TOPIC_WORD_DELETED', String(req.params.wordId));
       res.status(200).json({ status: 'success', success: true, message: 'Đã xóa từ khỏi chủ đề.' });
     } catch (error) { next(error); }
   }

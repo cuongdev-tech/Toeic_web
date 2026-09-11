@@ -8,6 +8,8 @@ export default function AdminTests() {
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [duration, setDuration] = useState(120);
+  // STANDARD = đề chuẩn TOEIC 200 câu / 120 phút (publish bắt đủ số câu từng Part).
+  const [format, setFormat] = useState<'STANDARD' | 'CUSTOM'>('CUSTOM');
   
   // State quản lý chung
   const [loading, setLoading] = useState(false);
@@ -17,11 +19,22 @@ export default function AdminTests() {
   const [existingTests, setExistingTests] = useState<any[]>([]);
   const [selectedExistingId, setSelectedExistingId] = useState('');
 
-  // Form state cho câu hỏi
+  // Form state cho câu hỏi (Part 2 TOEIC chỉ có 3 đáp án A/B/C)
   const [partNumber, setPartNumber] = useState(1);
   const [questionText, setQuestionText] = useState('');
   const [options, setOptions] = useState(['A. ', 'B. ', 'C. ', 'D. ']);
   const [correctAnswer, setCorrectAnswer] = useState('A');
+  const optionLetters = partNumber === 2 ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+  const selectPart = (value: number) => {
+    setPartNumber(value);
+    // Đổi Part 2 <-> khác thì co/giãn số ô đáp án cho đúng chuẩn, giữ nội dung đã nhập.
+    setOptions((prev) => {
+      const next = [...prev];
+      while (next.length < (value === 2 ? 3 : 4)) next.push(`${['A', 'B', 'C', 'D'][next.length]}. `);
+      return next.slice(0, value === 2 ? 3 : 4);
+    });
+    setCorrectAnswer((prev) => (value === 2 && prev === 'D' ? 'A' : prev));
+  };
   const [explanation, setExplanation] = useState('');
   const [importing, setImporting] = useState(false);
   const [importReport, setImportReport] = useState<string | null>(null);
@@ -68,7 +81,7 @@ export default function AdminTests() {
     try {
       const res = await fetchApi('/admin/tests', {
         method: 'POST',
-        body: JSON.stringify({ title, description, duration })
+        body: JSON.stringify({ title, description, duration, format })
       });
       if (res.success) {
         alert('Tạo đề thi thành công! Giờ bạn có thể thêm câu hỏi bên dưới.');
@@ -97,12 +110,18 @@ export default function AdminTests() {
   const handleTogglePublish = async () => {
     const test = existingTests.find((item) => item.id === selectedExistingId);
     if (!test) return;
+    const nextStatus = test.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
     try {
-      await fetchApi(`/admin/tests/${test.id}/status`, {
+      const res = await fetchApi(`/admin/tests/${test.id}/status`, {
         method: 'PATCH',
-        body: JSON.stringify({ status: test.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED' }),
+        body: JSON.stringify({ status: nextStatus }),
       });
-      setExistingTests((items) => items.map((item) => item.id === test.id ? { ...item, status: test.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED' } : item));
+      setExistingTests((items) => items.map((item) => item.id === test.id ? { ...item, status: nextStatus } : item));
+      // Đề luyện chưa chuẩn vẫn cho publish nhưng cảnh báo rõ để admin biết.
+      const warnings: string[] = res.data?.structure?.warnings || [];
+      if (nextStatus === 'PUBLISHED' && warnings.length) {
+        alert(`Đã xuất bản (đề luyện). Lưu ý cấu trúc chưa chuẩn TOEIC:\n- ${warnings.join('\n- ')}`);
+      }
     } catch (error: any) {
       alert(error.message || 'Không thể đổi trạng thái đề thi.');
     }
@@ -177,14 +196,21 @@ export default function AdminTests() {
       for (let i = 0; i < rows.length; i++) {
         const [questionText, optionA, optionB, optionC, optionD, correctAnswer, explanationText, part] = rows[i];
         const lineNo = i + 2;
-        if (!questionText || !['A', 'B', 'C', 'D'].includes(correctAnswer)) {
-          failures.push(`Dòng ${lineNo}: thiếu nội dung hoặc đáp án không phải A-D.`);
+        const rowPart = Number(part) || 1;
+        const rowLetters = rowPart === 2 ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+        const rowOptions = rowPart === 2 ? [optionA, optionB, optionC] : [optionA, optionB, optionC, optionD];
+        if (!questionText || !rowLetters.includes(correctAnswer)) {
+          failures.push(`Dòng ${lineNo}: thiếu nội dung hoặc đáp án không thuộc ${rowLetters.join('/')}.`);
+          continue;
+        }
+        if (rowOptions.some((o) => !String(o || '').trim())) {
+          failures.push(`Dòng ${lineNo}: thiếu nội dung đáp án (Part ${rowPart} cần ${rowOptions.length} ô).`);
           continue;
         }
         try {
           await fetchApi(`/admin/tests/${createdTestId}/questions`, {
             method: 'POST',
-            body: JSON.stringify({ partNumber: Number(part) || 1, questionText, options: [optionA, optionB, optionC, optionD], correctAnswer, explanation: explanationText || '' }),
+            body: JSON.stringify({ partNumber: rowPart, questionText, options: rowOptions, correctAnswer, explanation: explanationText || '' }),
           });
           ok += 1;
         } catch (err: any) {
@@ -249,7 +275,7 @@ export default function AdminTests() {
               >
                 <option value="">-- Chọn đề thi bạn muốn thêm câu hỏi --</option>
                 {existingTests.map((t: any) => (
-                  <option key={t.id} value={t.id}>{t.title} (ID: {t.id})</option>
+                  <option key={t.id} value={t.id}>{t.title}{t.format === 'STANDARD' ? ' [Chuẩn]' : ''} ({t.status})</option>
                 ))}
               </select>
               <button 
@@ -292,14 +318,26 @@ export default function AdminTests() {
               />
             </div>
             <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1">Thời gian làm bài (phút)</label>
-              <input 
-                type="number" 
-                value={duration} 
-                onChange={e => setDuration(Number(e.target.value))} 
+              <label className="block text-sm font-medium text-slate-700 mb-1">Thời gian làm bài (phút, 1–300{format === 'STANDARD' ? '; đề chuẩn phải đúng 120' : ''})</label>
+              <input
+                type="number"
+                min={1}
+                max={300}
+                value={duration}
+                onChange={e => setDuration(Math.min(300, Math.max(1, Math.floor(Number(e.target.value) || 0) || 1)))}
                 className="input"
-                required 
+                required
               />
+            </div>
+            <div>
+              <label className="block text-sm font-medium text-slate-700 mb-1">Định dạng đề</label>
+              <select value={format} onChange={e => setFormat(e.target.value as 'STANDARD' | 'CUSTOM')} className="input">
+                <option value="CUSTOM">Đề luyện (tự chọn số câu / thời gian)</option>
+                <option value="STANDARD">Đề chuẩn TOEIC (200 câu / 120 phút)</option>
+              </select>
+              {format === 'STANDARD' && (
+                <p className="text-xs text-slate-500 mt-1">Publish yêu cầu đủ 6/25/39/30/30/16/54 câu Part 1–7 và đúng 120 phút.</p>
+              )}
             </div>
             <button 
               type="submit" 
@@ -366,22 +404,22 @@ export default function AdminTests() {
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Part số mấy?</label>
-                <select 
-                  value={partNumber} 
-                  onChange={e => setPartNumber(Number(e.target.value))}
+                <select
+                  value={partNumber}
+                  onChange={e => selectPart(Number(e.target.value))}
                   className="input"
                 >
-                  {[1, 2, 3, 4, 5, 6, 7].map(p => <option key={p} value={p}>Part {p}</option>)}
+                  {[1, 2, 3, 4, 5, 6, 7].map(p => <option key={p} value={p}>Part {p}{p === 2 ? ' (3 đáp án)' : ''}</option>)}
                 </select>
               </div>
               <div>
                 <label className="block text-sm font-medium text-slate-700 mb-1">Đáp án đúng</label>
-                <select 
-                  value={correctAnswer} 
+                <select
+                  value={correctAnswer}
                   onChange={e => setCorrectAnswer(e.target.value)}
                   className="input"
                 >
-                  {['A', 'B', 'C', 'D'].map(opt => <option key={opt} value={opt}>Đáp án {opt}</option>)}
+                  {optionLetters.map(opt => <option key={opt} value={opt}>Đáp án {opt}</option>)}
                 </select>
               </div>
             </div>

@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fetchApi } from '../lib/api';
+import { clearSession, fetchApi } from '../lib/api';
 import { CheckCircle2, ChevronLeft, ChevronRight, Clock, FileText, ListChecks, Play, Search, AlertCircle, Loader2 } from 'lucide-react';
 
 interface Test {
@@ -8,6 +8,7 @@ interface Test {
   title: string;
   description?: string | null;
   duration: number;
+  format?: 'STANDARD' | 'CUSTOM';
   questionCount?: number;
   submittedCount?: number;
   bestScore?: number;
@@ -76,8 +77,7 @@ export default function Tests() {
         if (cancelled) return;
         // ApiError giữ status: 401 hết phiên -> fetchApi đã tự refresh + redirect, ở đây chỉ dọn khi cần.
         if (err?.status === 401 || err.message === 'Unauthorized' || err.message === 'Invalid token') {
-          localStorage.removeItem('token');
-          localStorage.removeItem('user');
+          clearSession();
           navigate('/login');
         } else {
           setError(err.message || 'Không thể tải danh sách đề thi.');
@@ -200,6 +200,11 @@ export default function Tests() {
                   >
                     <div className="flex-1">
                       <div className="flex items-center justify-between gap-2 mb-4">
+                        {test.format === 'STANDARD' && (
+                          <span className="badge border border-primary-200 bg-primary-50 text-primary-700" title="Đề đúng cấu trúc TOEIC 200 câu / 120 phút (Nghe 45 + Đọc 75)">
+                            Chuẩn TOEIC
+                          </span>
+                        )}
                         {test.hasInProgress ? (
                           <span className="badge border border-warning-200 bg-warning-50 text-warning-700">
                             Đang làm dở

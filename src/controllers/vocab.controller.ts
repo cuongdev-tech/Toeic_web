@@ -123,23 +123,30 @@ export class VocabController {
 
       const toCreate = defaultVocabs.filter((item) => !existingSet.has(item.word.toLowerCase()));
       if (toCreate.length) {
-        await prisma.vocabulary.createMany({
-          data: toCreate.map(item => ({
-            userId,
-            word: item.word,
-            meaning: item.meaning,
-            status: 0,
-            nextReviewDate: new Date()
-          })),
-        });
+        try {
+          await prisma.vocabulary.createMany({
+            data: toCreate.map(item => ({
+              userId,
+              word: item.word,
+              meaning: item.meaning,
+              status: 0,
+              nextReviewDate: new Date()
+            })),
+            // Chống race double-click + biến thể hoa/thường lọt lưới check insensitive (unique LOWER index).
+            skipDuplicates: true,
+          });
+        } catch (e: any) {
+          // Unique (kể cả LOWER index) chặn lượt trùng -> coi như đã nạp, không 500.
+          if (e?.code !== 'P2002') throw e;
+        }
       }
 
-      res.status(200).json({ 
-        status: 'success', 
-        message: 'Đã nạp bộ từ vựng mẫu TOEIC thành công!' 
+      res.status(200).json({
+        status: 'success',
+        message: 'Đã nạp bộ từ vựng mẫu TOEIC thành công!'
       });
-    } catch (error) { 
-      next(error); 
+    } catch (error) {
+      next(error);
     }
   }
 
@@ -228,7 +235,8 @@ export class VocabController {
 
   // 6. Ôn tập từ vựng (Spaced Repetition Review)
   // - status chặn trần MAX_STATUS (2^status vô biên sẽ tràn Date).
-  // - Quên (false) -> về Level 0 và due NGAY (nextReviewDate = now) để "cần ôn hôm nay" hiện ra.
+  // - Quên (false) -> về Level 0 và due sau 10 phút: vẫn hiện "cần ôn hôm nay" nhưng
+  //   chặn vòng farm Quên->Nhớ instant trong cùng mili-giây để cày Level.
   // - Nhớ (true) -> yêu cầu đã đến hạn (chống spam cày Level bằng cách gọi API liên tục).
   static async reviewVocab(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
@@ -258,7 +266,7 @@ export class VocabController {
       if (!isRemembered) {
         const updatedVocab = await prisma.vocabulary.update({
           where: { id: String(id) },
-          data: { status: 0, nextReviewDate: now },
+          data: { status: 0, nextReviewDate: new Date(now.getTime() + 10 * 60 * 1000) },
         });
         res.status(200).json({ status: 'success', data: { vocab: updatedVocab } });
         return;

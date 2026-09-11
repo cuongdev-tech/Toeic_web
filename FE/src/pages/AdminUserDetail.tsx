@@ -86,7 +86,15 @@ export default function AdminUserDetail() {
   if (loading) return <div className="p-10 text-center"><Loader2 className="animate-spin mx-auto text-primary-600" /></div>;
   if (!data) return null;
 
-  const { user, overview, streak, scoreHistory, recentAttempts, mostMissedQuestions, vocabCount } = data;
+  const {
+    user,
+    overview,
+    streak,
+    scoreHistory = [],
+    recentAttempts = [],
+    mostMissedQuestions = [],
+    vocabCount,
+  } = data;
 
   return (
     <div className="page page-xl space-y-6">

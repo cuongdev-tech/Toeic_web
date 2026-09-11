@@ -68,14 +68,36 @@ export default function Vocab() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [debouncedSearch, selectedLevel, dueOnly, tab]);
 
-  const exportCsv = () => {
-    const csv = ['word,meaning,status,nextReviewDate', ...vocabs.map((v) => [v.word, v.meaning, v.status, v.nextReviewDate].map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))].join('\n');
+  const buildCsv = (rows: any[]) =>
+    ['word,meaning,status,nextReviewDate', ...rows.map((v) => [v.word, v.meaning, v.status, v.nextReviewDate].map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))].join('\n');
+
+  const downloadCsv = (csv: string, filename: string) => {
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'toeic-vocabulary.csv';
+    link.download = filename;
     link.click();
     URL.revokeObjectURL(url);
+  };
+
+  // Xuất theo đúng danh sách đang hiển thị (đang lọc flashcard/due thì chỉ xuất subset đó).
+  const exportCsv = () => {
+    downloadCsv(buildCsv(vocabs), 'toeic-vocabulary.csv');
+  };
+
+  // Xuất toàn bộ sổ tay (bỏ mọi bộ lọc) để không tưởng xuất hết mà chỉ được subset.
+  const exportAllCsv = async () => {
+    try {
+      const res = await fetchApi('/vocab');
+      const all = res.data?.vocabs || res.data || [];
+      if (!Array.isArray(all) || !all.length) {
+        alert('Sổ tay đang trống, không có gì để xuất.');
+        return;
+      }
+      downloadCsv(buildCsv(all), 'toeic-vocabulary-full.csv');
+    } catch (error: any) {
+      alert(error?.message || 'Không xuất được toàn bộ sổ tay.');
+    }
   };
 
   const parseCsvLine = (line: string): string[] => {
@@ -109,13 +131,25 @@ export default function Vocab() {
     try {
       const rows = (await file.text()).split(/\r?\n/).filter((line) => line.trim()).slice(1);
       let imported = 0;
-      for (const row of rows) {
-        const [importedWord, importedMeaning] = parseCsvLine(row);
-        if (!importedWord || !importedMeaning) continue;
-        await fetchApi('/vocab', { method: 'POST', body: JSON.stringify({ word: importedWord, meaning: importedMeaning }) });
-        imported += 1;
+      const failures: string[] = [];
+      for (let i = 0; i < rows.length; i++) {
+        const [importedWord, importedMeaning] = parseCsvLine(rows[i]);
+        if (!importedWord || !importedMeaning) {
+          failures.push(`Dòng ${i + 2}: thiếu từ hoặc nghĩa.`);
+          continue;
+        }
+        try {
+          await fetchApi('/vocab', { method: 'POST', body: JSON.stringify({ word: importedWord, meaning: importedMeaning }) });
+          imported += 1;
+        } catch (error: any) {
+          // 1 dòng trùng/lỗi không được dừng cả file (báo rõ để user sửa).
+          failures.push(`Dòng ${i + 2} (${importedWord}): ${error?.message || 'lỗi không rõ'}.`);
+        }
       }
-      alert(`Đã import ${imported} từ vựng.`);
+      alert(
+        `Đã import ${imported}/${rows.length} từ vựng.` +
+          (failures.length ? `\nLỗi:\n${failures.slice(0, 10).join('\n')}${failures.length > 10 ? `\n... và ${failures.length - 10} dòng nữa.` : ''}` : ''),
+      );
       loadVocabs();
     } catch (error: any) {
       alert(error.message || 'Không thể import CSV.');
@@ -224,8 +258,11 @@ export default function Vocab() {
           >
             <Download className="w-4 h-4" /> Nạp từ mẫu TOEIC
           </button>
-          <button onClick={exportCsv} className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors">
+          <button onClick={exportCsv} title="Xuất đúng danh sách đang hiển thị (đang lọc thì chỉ xuất subset đó)" className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors">
             <Download className="w-4 h-4" /> Xuất CSV
+          </button>
+          <button onClick={exportAllCsv} title="Xuất toàn bộ sổ tay, bỏ mọi bộ lọc" className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors">
+            <Download className="w-4 h-4" /> Xuất tất cả
           </button>
           <label className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors cursor-pointer"><Download className="w-4 h-4" /> Nhập CSV<input type="file" accept=".csv,text/csv" disabled={importing} onChange={importCsv} className="hidden" /></label>
           <div className="flex bg-slate-100 p-1 rounded-xl">

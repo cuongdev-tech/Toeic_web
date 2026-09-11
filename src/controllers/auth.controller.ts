@@ -7,6 +7,7 @@ import nodemailer from 'nodemailer';
 import {
   EMAIL_MAX_LENGTH,
   FULLNAME_MAX_LENGTH,
+  hashToken,
   isValidEmail,
   issueRefreshToken,
   normalizeEmail,
@@ -219,7 +220,7 @@ export const refreshAccessToken = async (req: Request, res: Response): Promise<v
       res.status(400).json({ success: false, message: 'Thiếu refresh token.' });
       return;
     }
-    const rotated = await rotateRefreshToken(refreshToken);
+    const rotated = await rotateRefreshToken(refreshToken, req.ip, req.headers['user-agent']);
     clearRateLimit(req);
     res.json({ success: true, token: rotated.accessToken, refreshToken: rotated.refreshToken, data: { token: rotated.accessToken, refreshToken: rotated.refreshToken } });
   } catch (error: any) {
@@ -229,6 +230,25 @@ export const refreshAccessToken = async (req: Request, res: Response): Promise<v
       : 'Refresh token đã hết hạn.';
     res.status(status).json({ success: false, message });
   }
+};
+
+/**
+ * [POST] /api/auth/logout — thu hồi refresh token hiện tại trên server.
+ * Chỉ revoke đúng token gửi lên (thiết bị khác vẫn ở lại). Luôn trả ok để client dọn phiên.
+ */
+export const logout = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const { refreshToken } = req.body;
+    if (typeof refreshToken === 'string' && refreshToken) {
+      await prisma.refreshToken.updateMany({
+        where: { tokenHash: hashToken(refreshToken), revokedAt: null },
+        data: { revokedAt: new Date() },
+      });
+    }
+  } catch (error) {
+    console.error(error);
+  }
+  res.json({ success: true, message: 'Đăng xuất thành công.' });
 };
 
 export const requestPasswordReset = async (req: Request, res: Response): Promise<void> => {

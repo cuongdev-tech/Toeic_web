@@ -43,6 +43,8 @@ export default function TopicExplorer({ onChanged }: { onChanged: () => void }) 
     loadTopics();
   }, []);
 
+  // Chống race mở nhanh 2 chủ đề: response chậm về sau không được ghi đè chủ đề đang mở.
+  const openSeqRef = React.useRef(0);
   const toggleTopic = async (id: string) => {
     if (openId === id) {
       setOpenId(null);
@@ -50,14 +52,17 @@ export default function TopicExplorer({ onChanged }: { onChanged: () => void }) 
     }
     setOpenId(id);
     if (words[id]) return;
+    const seq = ++openSeqRef.current;
     setLoadingWords(true);
     try {
       const res = await fetchApi(`/vocab/topics/${id}`);
+      if (openSeqRef.current !== seq) return;
       setWords((prev) => ({ ...prev, [id]: res.data?.topic?.words || [] }));
     } catch {
+      if (openSeqRef.current !== seq) return;
       setWords((prev) => ({ ...prev, [id]: [] }));
     } finally {
-      setLoadingWords(false);
+      if (openSeqRef.current === seq) setLoadingWords(false);
     }
   };
 

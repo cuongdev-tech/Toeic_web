@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { API_BASE_URL, fetchApi } from '../lib/api';
+import { fetchApi } from '../lib/api';
 import { Plus, ArrowLeft, BookOpen, FileAudio, FileText, Trash2, Pencil, Save, X, Unlink, Eye, BarChart3 } from 'lucide-react';
 import { AccuracyBadge, DistBar } from '../components/DistBar';
 
@@ -15,7 +15,7 @@ interface QuestionPayload {
   tags: string[];
 }
 
-function toPlainOptions(options: unknown): string[] {
+function toPlainOptions(options: unknown, count: number): string[] {
   const arr = Array.isArray(options) ? options : [];
   const texts = arr.map((opt) => {
     if (typeof opt === 'string') return opt.replace(/^\s*\(?[A-D][\.\):\-]\s*/, '');
@@ -26,8 +26,8 @@ function toPlainOptions(options: unknown): string[] {
     }
     return '';
   });
-  while (texts.length < 4) texts.push('');
-  return texts.slice(0, 4);
+  while (texts.length < count) texts.push('');
+  return texts.slice(0, count);
 }
 
 function QuestionForm({
@@ -35,15 +35,22 @@ function QuestionForm({
   submitLabel,
   onSubmit,
   onCancel,
+  optionCount,
 }: {
   initial?: any;
   submitLabel: string;
   onSubmit: (payload: QuestionPayload) => Promise<void>;
   onCancel?: () => void;
+  /** Part 2 TOEIC chỉ có 3 đáp án A/B/C; các Part khác 4. */
+  optionCount?: 3 | 4;
 }) {
+  const count = optionCount ?? (Array.isArray(initial?.options) && initial.options.length === 3 ? 3 : 4);
+  const letters = ['A', 'B', 'C', 'D'].slice(0, count);
   const [questionText, setQuestionText] = useState<string>(initial?.questionText || '');
-  const [options, setOptions] = useState<string[]>(toPlainOptions(initial?.options));
-  const [correctAnswer, setCorrectAnswer] = useState<string>(initial?.correctAnswer || 'A');
+  const [options, setOptions] = useState<string[]>(toPlainOptions(initial?.options, count));
+  const [correctAnswer, setCorrectAnswer] = useState<string>(
+    typeof initial?.correctAnswer === 'string' && letters.includes(initial.correctAnswer) ? initial.correctAnswer : 'A',
+  );
   const [explanation, setExplanation] = useState<string>(initial?.explanation || '');
   const [difficulty, setDifficulty] = useState<string>(initial?.difficulty || 'MEDIUM');
   const [tagsInput, setTagsInput] = useState<string>(Array.isArray(initial?.tags) ? initial.tags.join(', ') : '');
@@ -52,12 +59,11 @@ function QuestionForm({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (options.some((o) => !o.trim())) {
-      alert('Vui lòng nhập đủ 4 lựa chọn đáp án.');
+      alert(`Vui lòng nhập đủ ${count} lựa chọn đáp án.`);
       return;
     }
     setSaving(true);
     try {
-      const letters = ['A', 'B', 'C', 'D'];
       await onSubmit({
         questionText: questionText.trim(),
         options: options.map((text, i) => `${letters[i]}. ${text.trim()}`),
@@ -84,7 +90,7 @@ function QuestionForm({
         {options.map((opt, oIdx) => (
           <div key={oIdx} className="flex items-center gap-2">
             <span className="w-7 h-7 shrink-0 rounded-full bg-white border border-slate-300 flex items-center justify-center text-xs font-bold text-slate-600">
-              {['A', 'B', 'C', 'D'][oIdx]}
+              {letters[oIdx]}
             </span>
             <input
               type="text"
@@ -102,7 +108,7 @@ function QuestionForm({
       </div>
       <div className="flex flex-wrap gap-2 items-center">
         <select value={correctAnswer} onChange={(e) => setCorrectAnswer(e.target.value)} className="input w-auto text-xs" aria-label="Đáp án đúng">
-          {['A', 'B', 'C', 'D'].map((v) => <option key={v} value={v}>Đáp án đúng: {v}</option>)}
+          {letters.map((v) => <option key={v} value={v}>Đáp án đúng: {v}</option>)}
         </select>
         <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)} className="input w-auto text-xs" aria-label="Độ khó">
           <option value="EASY">Dễ</option>
@@ -138,20 +144,7 @@ function QuestionForm({
   );
 }
 
-/* Đọc JSON có kiểm tra lỗi để hiển thị inline thay vì alert mù. */
-async function authedJson(path: string, method: string, body?: unknown): Promise<{ ok: boolean; status: number; data: any }> {
-  const token = localStorage.getItem('token');
-  const response = await fetch(`${API_BASE_URL}${path}`, {
-    method,
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) },
-    body: body === undefined ? undefined : JSON.stringify(body),
-  });
-  let data: any = {};
-  try {
-    data = await response.json();
-  } catch { /* response rỗng */ }
-  return { ok: response.ok, status: response.status, data };
-}
+
 
 export default function AdminTestEditor() {
   const { testId } = useParams<{ testId: string }>();
@@ -160,6 +153,7 @@ export default function AdminTestEditor() {
   const [test, setTest] = useState<any>(null);
   const [groups, setGroups] = useState<any[]>([]);
   const [orderedQuestions, setOrderedQuestions] = useState<any[]>([]);
+  const [structure, setStructure] = useState<any>(null);
   const [loading, setLoading] = useState(true);
 
   // Form state cho Bước 1: Tạo Question Group
@@ -181,6 +175,7 @@ export default function AdminTestEditor() {
       const res = await fetchApi(`/admin/tests/${testId}/details`);
       if (res.success || res.status === 'success') {
         setTest(res.data.test);
+        setStructure(res.data.structure || null);
         setGroups(res.data.groups || []);
         setOrderedQuestions(res.data.questions || []);
       }
@@ -211,7 +206,7 @@ export default function AdminTestEditor() {
           testId,
           partNumber: Number(partNumber),
           passageText: [6, 7].includes(Number(partNumber)) ? passageText : null,
-          audioUrl: [3, 4].includes(Number(partNumber)) ? audioUrl : null,
+          audioUrl: [1, 2, 3, 4].includes(Number(partNumber)) ? (audioUrl.trim() || null) : null,
           imageUrl: Number(partNumber) === 1 ? (imageUrlInput.trim() || null) : null,
           transcript: parsedTranscript
         })
@@ -251,23 +246,18 @@ export default function AdminTestEditor() {
   };
 
   // Xóa vĩnh viễn khỏi kho. BE chặn 409 khi đã có lượt thi → hỏi xóa buộc.
+  // fetchApi ném ApiError giữ .status nên phân biệt được 409 (fetch thô trước đây 401 cứng vì không tự refresh).
   const handleDeleteQuestion = async (questionId: string) => {
     if (!window.confirm('Xóa vĩnh viễn câu hỏi này khỏi kho? (Câu hỏi sẽ mất khỏi mọi đề)')) return;
-    const first = await authedJson(`/admin/questions/${questionId}`, 'DELETE');
-    if (first.ok) {
+    try {
+      await fetchApi(`/admin/questions/${questionId}`, { method: 'DELETE' });
       loadTestData();
-      return;
+    } catch (e: any) {
+      if (e?.status !== 409) throw e;
+      if (!window.confirm(`${e.message || 'Câu hỏi đã có lượt thi.'}\n\nBạn có chắc muốn XÓA BUỘC? Lịch sử bài thi cũ sẽ bị ảnh hưởng.`)) return;
+      await fetchApi(`/admin/questions/${questionId}?force=true`, { method: 'DELETE' });
+      loadTestData();
     }
-    if (first.status === 409) {
-      const count = first.data?.data?.answerCount ?? '?';
-      if (window.confirm(`${first.data?.message || 'Câu hỏi đã có lượt thi.'}\n\nBạn có chắc muốn XÓA BUỘC? Lịch sử bài thi cũ sẽ bị ảnh hưởng.`)) {
-        const forced = await authedJson(`/admin/questions/${questionId}?force=true`, 'DELETE');
-        if (!forced.ok) throw new Error(forced.data?.message || 'Không thể xóa câu hỏi.');
-        loadTestData();
-      }
-      return;
-    }
-    throw new Error(first.data?.message || 'Không thể xóa câu hỏi.');
   };
 
   const handleUnlinkQuestion = async (questionId: string) => {
@@ -395,6 +385,7 @@ export default function AdminTestEditor() {
         <QuestionForm
           initial={q}
           submitLabel="Lưu thay đổi"
+          optionCount={q.partNumber === 2 ? 3 : 4}
           onCancel={() => setEditingQuestionId(null)}
           onSubmit={(payload) => handleUpdateQuestion(q.id, payload).catch((e: any) => alert(e.message || 'Không thể cập nhật.'))}
         />
@@ -419,6 +410,36 @@ export default function AdminTestEditor() {
           <Eye className="w-4 h-4" /> Xem preview
         </button>
       </div>
+
+      {/* CẤU TRÚC CHUẨN TOEIC: đối chiếu số câu từng Part (đề STANDARD phải đủ mới publish được) */}
+      {structure && (
+        <section className="card space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-slate-800">
+              Cấu trúc đề {test?.format === 'STANDARD' ? '(chuẩn TOEIC 200 câu)' : '(đề luyện)'}
+            </h2>
+            <span className={`badge ${structure.compliant ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
+              {structure.compliant ? `Đạt chuẩn (${structure.total}/200)` : `Chưa chuẩn (${structure.total}/200)`}
+            </span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
+            {(structure.parts || []).map((p: any) => (
+              <div key={p.part} className={`rounded-inner border p-2 text-center ${p.ok ? 'border-success-200 bg-success-50' : 'border-slate-200 bg-slate-50'}`}>
+                <p className="text-xs font-bold text-slate-700">Part {p.part}</p>
+                <p className={`text-sm font-extrabold ${p.ok ? 'text-success-700' : 'text-slate-500'}`}>{p.actual}/{p.expected}</p>
+              </div>
+            ))}
+          </div>
+          {(structure.warnings || []).map((w: string, i: number) => (
+            <p key={i} className="text-xs text-warning-700 bg-warning-50 border border-warning-200 rounded-inner p-2">{w}</p>
+          ))}
+          {test?.format === 'STANDARD' && test?.duration !== 120 && (
+            <p className="text-xs text-warning-700 bg-warning-50 border border-warning-200 rounded-inner p-2">
+              Đề STANDARD phải đúng 120 phút (hiện tại {test?.duration} phút) mới publish được.
+            </p>
+          )}
+        </section>
+      )}
 
       {/* BƯỚC 1: TẠO CỤM CÂU HỎI (TỰ ĐỘNG ĐỔI GIAO DIỆN THEO PART) */}
       <form onSubmit={handleAddGroup} className="card space-y-4">
@@ -446,13 +467,13 @@ export default function AdminTestEditor() {
 
           <div className="flex items-end">
             <span className="text-xs text-primary-600 font-medium bg-primary-50 p-3 rounded-xl w-full text-center">
-              {partNumber === 1 ? '🖼️ Part 1: Yêu cầu Hình ảnh (Image)' : ([3, 4].includes(partNumber)) ? '🎧 Part nghe: Yêu cầu Link Audio & Transcript' : ([6, 7].includes(partNumber)) ? '📖 Part đọc: Yêu cầu Đoạn văn (Passage)' : '📝 Part câu hỏi đơn'}
+              {partNumber === 1 ? '🖼️ Part 1: Hình ảnh + Audio mô tả tranh' : partNumber === 2 ? '🎧 Part 2: Audio hỏi — đáp (3 đáp án A/B/C)' : ([3, 4].includes(partNumber)) ? '🎧 Part nghe: Yêu cầu Link Audio & Transcript' : ([6, 7].includes(partNumber)) ? '📖 Part đọc: Yêu cầu Đoạn văn (Passage)' : '📝 Part câu hỏi đơn'}
             </span>
           </div>
         </div>
 
-        {/* Hiện ô nhập Audio nếu là Part 3 hoặc 4 */}
-        {[3, 4].includes(partNumber) && (
+        {/* Audio cho mọi Part Nghe 1-4 (Part 1/2 trước đây không có ô nhập nên đề thiếu tiếng) */}
+        {[1, 2, 3, 4].includes(partNumber) && (
           <div>
             <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Đường dẫn Audio URL</label>
             <input
@@ -633,8 +654,9 @@ export default function AdminTestEditor() {
             <div>
               <h4 className="text-xs font-bold text-primary-700 uppercase mb-2">Bước 2: Thêm câu hỏi vào nhóm này</h4>
               <QuestionForm
-                key={`add-${group.id}`}
+                key={`add-${group.id}-${group.partNumber === 2 ? 3 : 4}`}
                 submitLabel="Thêm câu hỏi"
+                optionCount={group.partNumber === 2 ? 3 : 4}
                 onSubmit={(payload) => handleAddQuestionToGroup(group.id, group.partNumber, payload)}
               />
             </div>

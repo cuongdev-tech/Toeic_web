@@ -71,28 +71,40 @@ interface DashboardData {
 export default function StudentDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
   const [targetScore, setTargetScore] = useState(() => localStorage.getItem('toeicTargetScore') || '700');
   const navigate = useNavigate();
   // Chống race: không PATCH giá trị khởi tạo, không để GET chậm ghi đè sửa tay của user.
   const targetDirtyRef = React.useRef(false);
   const skipTargetSaveRef = React.useRef(true);
+  // Giá trị server đã chốt: PATCH lại đúng số này thì bỏ qua (tránh PATCH thừa khi load trang).
+  const savedTargetRef = React.useRef<string | null>(null);
   // Huy hiệu mới mở khóa kể từ lần xem trước (để toast chúc mừng).
   const [newUnlocks, setNewUnlocks] = useState<{ id: string; name: string; description: string }[]>([]);
 
   useEffect(() => {
     // Endpoint chuẩn /dashboard/student (giữ tương thích /admin/dashboard/student ở BE).
+    // Chỉ về /login khi 401 (hết phiên); lỗi 500/mạng thì ở lại và báo lỗi.
     fetchApi('/dashboard/student')
       .catch(() => fetchApi('/admin/dashboard/student'))
       .then((response) => setData(response.data))
-      .catch(() => navigate('/login'))
+      .catch((error: any) => {
+        if (error?.status === 401) navigate('/login');
+        else setLoadError(error?.message || 'Không tải được dashboard. Hãy thử lại.');
+      })
       .finally(() => setLoading(false));
     // Đồng bộ mục tiêu từ server (đồng bộ đa thiết bị), fallback localStorage khi offline.
     fetchApi('/auth/profile')
       .then((response) => {
         const serverTarget = response.data?.user?.targetScore;
-        if (serverTarget && !targetDirtyRef.current) {
-          setTargetScore(String(serverTarget));
-          localStorage.setItem('toeicTargetScore', String(serverTarget));
+        if (serverTarget) {
+          savedTargetRef.current = String(serverTarget);
+          if (!targetDirtyRef.current) {
+            setTargetScore(String(serverTarget));
+            try {
+              localStorage.setItem('toeicTargetScore', String(serverTarget));
+            } catch { /* quota đầy: bỏ qua, server đã chốt */ }
+          }
         }
       })
       .catch(() => undefined);
@@ -141,11 +153,18 @@ export default function StudentDashboard() {
       return;
     }
     const value = Math.min(990, Math.max(10, Number(targetScore) || 700));
+    // Trùng số server đã chốt (kể cả do GET profile đổ về) thì không PATCH thừa.
+    if (savedTargetRef.current !== null && value === Number(savedTargetRef.current)) return;
     const timer = setTimeout(() => {
       fetchApi('/auth/profile', { method: 'PATCH', body: JSON.stringify({ targetScore: value }) })
         .then((response) => {
           const saved = response.data?.user?.targetScore;
-          if (saved) localStorage.setItem('toeicTargetScore', String(saved));
+          if (saved) {
+            savedTargetRef.current = String(saved);
+            try {
+              localStorage.setItem('toeicTargetScore', String(saved));
+            } catch { /* quota đầy: bỏ qua, server đã chốt */ }
+          }
         })
         .catch(() => undefined);
     }, 600);
@@ -153,7 +172,14 @@ export default function StudentDashboard() {
   }, [targetScore]);
 
   if (loading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin text-primary-600" /></div>;
-  if (!data) return null;
+  if (!data) {
+    return (
+      <div className="page page-md py-20 text-center space-y-3">
+        <p className="font-semibold text-slate-800">{loadError || 'Không tải được dashboard.'}</p>
+        <button onClick={() => window.location.reload()} className="btn-secondary px-6">Tải lại</button>
+      </div>
+    );
+  }
 
   const target = Math.min(990, Math.max(10, Number(targetScore) || 700));
   const progress = Math.min(100, Math.round((data.overview.highestScore / target) * 100));
@@ -222,7 +248,13 @@ export default function StudentDashboard() {
                 Mục tiêu
                 <input
                   type="number" min="10" max="990" step="5" value={targetScore}
-                  onChange={(event) => { targetDirtyRef.current = true; setTargetScore(event.target.value); localStorage.setItem('toeicTargetScore', event.target.value); }}
+                  onChange={(event) => {
+                    targetDirtyRef.current = true;
+                    setTargetScore(event.target.value);
+                    try {
+                      localStorage.setItem('toeicTargetScore', event.target.value);
+                    } catch { /* quota đầy: keystroke tiếp theo thử lại, không đứt typing */ }
+                  }}
                   className="input w-24"
                 />
               </label>

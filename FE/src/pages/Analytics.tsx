@@ -26,7 +26,9 @@ export default function Analytics() {
         const serverTarget = profileRes?.data?.user?.targetScore;
         if (serverTarget) {
           setTargetScore(serverTarget);
-          localStorage.setItem('toeicTargetScore', String(serverTarget));
+          try {
+            localStorage.setItem('toeicTargetScore', String(serverTarget));
+          } catch { /* quota đầy: bỏ qua */ }
         } else {
           const cached = Number(localStorage.getItem('toeicTargetScore'));
           if (Number.isInteger(cached) && cached >= 10 && cached <= 990) setTargetScore(cached);

@@ -52,7 +52,7 @@ export class TestController {
       const tests = await prisma.test.findMany({
         where,
         select: {
-          id: true, title: true, description: true, duration: true, createdAt: true,
+          id: true, title: true, description: true, duration: true, createdAt: true, format: true,
           _count: { select: { questions: true } },
         },
         orderBy,
@@ -97,6 +97,7 @@ export class TestController {
             title: t.title,
             description: t.description,
             duration: t.duration,
+            format: t.format,
             questionCount: t._count.questions,
             ...(statsByTest.get(t.id) ?? { submittedCount: 0, bestScore: 0, hasInProgress: false }),
           })),
@@ -149,6 +150,7 @@ export class TestController {
         title: test.title,
         description: test.description,
         duration: test.duration,
+        format: test.format,
         questions: test.questions.map((tq: any) => tq.question)
       };
 

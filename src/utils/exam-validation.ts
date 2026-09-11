@@ -40,10 +40,15 @@ export function validateDifficulty(value: unknown): { ok: true; difficulty: (typ
   return { ok: false, message: 'difficulty phải là EASY, MEDIUM hoặc HARD.' };
 }
 
-/** Options phải đúng 4 đáp án {id: A-D, text non-empty}, id phân biệt. */
-export function validateOptions(value: unknown): { ok: true; options: Array<{ id: string; text: string }> } | { ok: false; message: string } {
-  if (!Array.isArray(value) || value.length !== 4) {
-    return { ok: false, message: 'options phải là mảng đúng 4 đáp án (TOEIC chuẩn 4 lựa chọn).' };
+/**
+ * Options {id: A-D, text non-empty}, id phân biệt.
+ * Part 2 TOEIC chỉ có 3 lựa chọn (A/B/C) nên cho đúng 3; các Part còn lại đúng 4.
+ */
+export function validateOptions(value: unknown, partNumber?: number): { ok: true; options: Array<{ id: string; text: string }> } | { ok: false; message: string } {
+  const expected = partNumber === 2 ? 3 : 4;
+  const allowed = partNumber === 2 ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
+  if (!Array.isArray(value) || value.length !== expected) {
+    return { ok: false, message: `Part ${partNumber === 2 ? '2' : 'này'} cần đúng ${expected} đáp án (${allowed.join('/')}).` };
   }
   const seen = new Set<string>();
   const options: Array<{ id: string; text: string }> = [];
@@ -51,8 +56,8 @@ export function validateOptions(value: unknown): { ok: true; options: Array<{ id
     if (typeof item === 'string') {
       const letter = normalizeOption(item.charAt(0));
       const text = item.slice(1).replace(/^[\s.\):\-]+/, '').trim();
-      if (!letter || !text || seen.has(letter)) {
-        return { ok: false, message: 'Mỗi option chuỗi phải có dạng "A. nội dung" với chữ cái A-D phân biệt.' };
+      if (!letter || !allowed.includes(letter) || !text || seen.has(letter)) {
+        return { ok: false, message: `Mỗi option chuỗi phải có dạng "A. nội dung" với chữ cái ${allowed.join('/')} phân biệt.` };
       }
       seen.add(letter);
       options.push({ id: letter, text });
@@ -62,8 +67,8 @@ export function validateOptions(value: unknown): { ok: true; options: Array<{ id
       const o = item as Record<string, unknown>;
       const letter = normalizeOption(o.id);
       const text = typeof o.text === 'string' ? o.text.trim() : '';
-      if (!letter || !text || seen.has(letter)) {
-        return { ok: false, message: 'Mỗi option phải là {id: A-D, text} non-empty, id phân biệt.' };
+      if (!letter || !allowed.includes(letter) || !text || seen.has(letter)) {
+        return { ok: false, message: `Mỗi option phải là {id: ${allowed.join('/')}, text} non-empty, id phân biệt.` };
       }
       seen.add(letter);
       options.push({ id: letter, text });

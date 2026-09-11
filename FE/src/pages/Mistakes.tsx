@@ -77,6 +77,7 @@ export default function Mistakes() {
   const [part, setPart] = useState(0);
   const [query, setQuery] = useState('');
   const [debouncedQuery, setDebouncedQuery] = useState('');
+  const [loadError, setLoadError] = useState('');
 
   const [revealed, setRevealed] = useState<Set<string>>(new Set());
   const [retryMode, setRetryMode] = useState(false);
@@ -117,8 +118,14 @@ export default function Mistakes() {
         setMistakes((prev) => (offset === 0 ? list : [...prev, ...list]));
         setSummary(res.data?.summary || { total: 0, unresolved: 0, resolved: 0 });
         setHasMore(Boolean(res.data?.pagination?.hasMore));
+        setLoadError('');
       })
-      .catch(() => navigate('/tests'))
+      .catch((err: any) => {
+        // Lỗi tải thì báo inline kèm nút về thư viện — không đá trang mù (mất bộ lọc + thông báo).
+        if (cancelled) return;
+        if (err?.status === 401) navigate('/login');
+        else setLoadError(err?.message || 'Không tải được sổ tay câu sai.');
+      })
       .finally(() => {
         if (!cancelled) {
           setLoading(false);
@@ -130,7 +137,8 @@ export default function Mistakes() {
     };
   }, [tab, part, debouncedQuery, offset, filterKey, navigate]);
 
-  const parts = useMemo(() => Array.from(new Set(mistakes.map((m) => m.partNumber))).sort((a, b) => a - b), [mistakes]);
+  // Dropdown Part cố định 1-7: suy từ trang đã tải sẽ giấu Part nằm ở trang sau.
+  const parts = useMemo(() => [1, 2, 3, 4, 5, 6, 7], []);
   const retryList = useMemo(() => mistakes.filter((m) => !m.resolved), [mistakes]);
   const retryScore = retryList.filter((m) => retryAnswers[m.questionId] === m.correctAnswer).length;
 
@@ -272,6 +280,13 @@ export default function Mistakes() {
               <GraduationCap className="w-4 h-4" /> Ôn nhanh
             </button>
           </div>
+
+          {loadError && (
+            <div className="card p-4 text-sm text-danger-600 bg-danger-50 border-danger-200" role="alert">
+              {loadError}{' '}
+              <button onClick={() => navigate('/tests')} className="font-semibold underline">Về thư viện đề thi</button>
+            </div>
+          )}
 
           {mistakes.length === 0 ? (
             <div className="card p-12 text-center space-y-3">

@@ -1,14 +1,15 @@
 import React from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { BookOpen, BookX, Dumbbell, LogOut, Medal, User, Settings, LayoutDashboard, BarChart2 } from 'lucide-react';
+import { clearSession, fetchApi, getAccessToken, getRefreshToken, getStoredUserRaw } from '../lib/api';
 
 export default function Navbar() {
   const navigate = useNavigate();
-  const token = localStorage.getItem('token');
-  
+  const token = getAccessToken();
+
   const getUser = () => {
     try {
-      const item = localStorage.getItem('user');
+      const item = getStoredUserRaw();
       if (!item || item === 'undefined') return null;
       return JSON.parse(item);
     } catch (error) {
@@ -21,9 +22,12 @@ export default function Navbar() {
   const isAdmin = user?.role === 'ADMIN' || user?.isAdmin === true;
 
   const handleLogout = () => {
-    localStorage.removeItem('token');
-    localStorage.removeItem('refreshToken');
-    localStorage.removeItem('user');
+    // Best-effort: báo server thu hồi refresh token rồi mới dọn client (mất mạng vẫn logout local).
+    const refreshToken = getRefreshToken();
+    if (refreshToken) {
+      fetchApi('/auth/logout', { method: 'POST', body: JSON.stringify({ refreshToken }) }).catch(() => undefined);
+    }
+    clearSession();
     navigate('/login');
   };
 

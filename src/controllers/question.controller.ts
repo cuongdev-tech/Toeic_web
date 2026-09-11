@@ -26,7 +26,7 @@ export const QuestionController = {
       }
       const part = validatePartNumber(partNumber);
       if (!part.ok) return res.status(400).json({ success: false, message: part.message });
-      const parsedOptions = validateOptions(options);
+      const parsedOptions = validateOptions(options, part.part);
       if (!parsedOptions.ok) return res.status(400).json({ success: false, message: parsedOptions.message });
       const letter = normalizeOption(correctAnswer);
       if (!letter || !parsedOptions.options.some((o) => o.id === letter)) {
@@ -38,8 +38,12 @@ export const QuestionController = {
         return res.status(400).json({ success: false, message: `explanation tối đa ${MAX_EXPLANATION} ký tự.` });
       }
       if (groupId) {
-        const group = await prisma.questionGroup.findUnique({ where: { id: String(groupId) }, select: { id: true } });
+        const group = await prisma.questionGroup.findUnique({ where: { id: String(groupId) }, select: { id: true, partNumber: true } });
         if (!group) return res.status(404).json({ success: false, message: 'Không tìm thấy nhóm câu hỏi.' });
+        // Câu phải cùng Part với nhóm (kẻo vỡ ngữ cảnh audio/passage + chia Nghe/Đọc + khóa Nghe sai).
+        if (group.partNumber !== part.part) {
+          return res.status(400).json({ success: false, message: `Câu Part ${part.part} không thể nằm trong nhóm Part ${group.partNumber}.` });
+        }
       }
 
       const newQuestion = await prisma.question.create({
@@ -150,12 +154,39 @@ export const QuestionController = {
         }
         data.questionText = questionText.trim();
       }
+      // Đổi part 2<->khác mà không đổi options có thể làm số đáp án sai chuẩn (Part 2 = 3, còn lại = 4),
+      // nên mọi thay đổi part/options/correctAnswer đều đối chiếu trên bộ hiệu lực cuối cùng.
+      let parsedPart: number | null = null;
+      if (partNumber !== undefined) {
+        const parsed = validatePartNumber(partNumber);
+        if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
+        parsedPart = parsed.part;
+        data.partNumber = parsed.part;
+      }
+      const needsConsistencyCheck = options !== undefined || parsedPart !== null || correctAnswer !== undefined || groupId !== undefined;
+      const existingForCheck = needsConsistencyCheck
+        ? await prisma.question.findUnique({
+          where: { id: req.params.id as string },
+          select: { options: true, correctAnswer: true, partNumber: true },
+        })
+        : null;
+      if (needsConsistencyCheck && !existingForCheck) {
+        return res.status(404).json({ success: false, message: 'Không tìm thấy câu hỏi.' });
+      }
       let nextOptions: Array<{ id: string; text: string }> | null = null;
       if (options !== undefined) {
-        const parsed = validateOptions(options);
+        const effectivePart = parsedPart ?? existingForCheck!.partNumber;
+        const parsed = validateOptions(options, effectivePart);
         if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
         nextOptions = parsed.options;
         data.options = parsed.options;
+      } else if (parsedPart !== null && existingForCheck) {
+        // Đổi part nhưng giữ options cũ: số đáp án phải vẫn đúng chuẩn part mới.
+        const currentOptions = Array.isArray(existingForCheck.options) ? existingForCheck.options.length : 0;
+        const expected = parsedPart === 2 ? 3 : 4;
+        if (currentOptions !== expected) {
+          return res.status(400).json({ success: false, message: `Part ${parsedPart} cần đúng ${expected} đáp án — hãy sửa options cùng lúc.` });
+        }
       }
       if (correctAnswer !== undefined) {
         const letter = normalizeOption(correctAnswer);
@@ -166,14 +197,9 @@ export const QuestionController = {
       }
       // correctAnswer mới phải nằm trong options mới (hoặc options hiện tại nếu không sửa options)
       if (data.correctAnswer !== undefined || nextOptions) {
-        const existing = await prisma.question.findUnique({
-          where: { id: req.params.id as string },
-          select: { options: true, correctAnswer: true },
-        });
-        if (!existing) return res.status(404).json({ success: false, message: 'Không tìm thấy câu hỏi.' });
-        const effectiveOptions = nextOptions ?? (Array.isArray(existing.options) ? (existing.options as Array<{ id?: unknown }>) : []);
+        const effectiveOptions = nextOptions ?? (Array.isArray(existingForCheck!.options) ? (existingForCheck!.options as Array<{ id?: unknown }>) : []);
         const ids = new Set(effectiveOptions.map((o) => String(o?.id).toUpperCase()));
-        const effectiveAnswer = (data.correctAnswer as string | undefined) ?? existing.correctAnswer;
+        const effectiveAnswer = (data.correctAnswer as string | undefined) ?? existingForCheck!.correctAnswer;
         if (!ids.has(effectiveAnswer)) {
           return res.status(400).json({ success: false, message: 'correctAnswer phải nằm trong options.' });
         }
@@ -190,15 +216,14 @@ export const QuestionController = {
         data.difficulty = parsed.difficulty;
       }
       if (tags !== undefined) data.tags = validateTags(tags);
-      if (partNumber !== undefined) {
-        const parsed = validatePartNumber(partNumber);
-        if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
-        data.partNumber = parsed.part;
-      }
       if (groupId !== undefined) {
         if (groupId) {
-          const group = await prisma.questionGroup.findUnique({ where: { id: String(groupId) }, select: { id: true } });
+          const group = await prisma.questionGroup.findUnique({ where: { id: String(groupId) }, select: { id: true, partNumber: true } });
           if (!group) return res.status(404).json({ success: false, message: 'Không tìm thấy nhóm câu hỏi.' });
+          const effectivePart = parsedPart ?? existingForCheck?.partNumber;
+          if (effectivePart !== undefined && group.partNumber !== effectivePart) {
+            return res.status(400).json({ success: false, message: `Câu Part ${effectivePart} không thể nằm trong nhóm Part ${group.partNumber}.` });
+          }
           data.groupId = String(groupId);
         } else {
           data.groupId = null;
@@ -222,10 +247,24 @@ export const QuestionController = {
       const id = req.params.id as string;
       // Xóa câu hỏi sẽ cascade sang TestQuestion + AttemptAnswer (làm thay đổi
       // lịch sử bài thi cũ), nên chặn khi câu đã có lượt trả lời — trừ khi force.
-      const [answerCount, linkCount] = await Promise.all([
+      const [answerCount, linkCount, standardTests] = await Promise.all([
         prisma.attemptAnswer.count({ where: { questionId: id } }),
         prisma.testQuestion.count({ where: { questionId: id } }),
+        prisma.testQuestion.findMany({
+          where: { questionId: id, test: { format: 'STANDARD', status: 'PUBLISHED' } },
+          select: { test: { select: { title: true } } },
+          take: 3,
+        }),
       ]);
+      // Câu thuộc đề chuẩn đã publish: cấm xóa kể cả force (sẽ vỡ cấu trúc 200 câu).
+      if (standardTests.length) {
+        const names = standardTests.map((l) => `"${l.test.title}"`).join(', ');
+        return res.status(409).json({
+          success: false,
+          message: `Câu hỏi thuộc đề chuẩn TOEIC đã xuất bản (${names}). Hãy đưa đề về DRAFT, gỡ câu khỏi đề rồi mới xóa.`,
+          data: { answerCount, linkCount },
+        });
+      }
       if (answerCount > 0 && req.query.force !== 'true') {
         return res.status(409).json({
           success: false,
@@ -234,7 +273,18 @@ export const QuestionController = {
         });
       }
       try {
-        await prisma.question.delete({ where: { id } });
+        if (answerCount > 0) {
+          // Force: AttemptAnswer Restrict + Question.group Restrict nên phải xóa đáp án
+          // lịch sử và gỡ khỏi nhóm trước trong cùng transaction, nếu không delete luôn
+          // dính P2003 và nút "xóa buộc" không bao giờ chạy được.
+          await prisma.$transaction([
+            prisma.attemptAnswer.deleteMany({ where: { questionId: id } }),
+            prisma.question.update({ where: { id }, data: { groupId: null } }),
+            prisma.question.delete({ where: { id } }),
+          ]);
+        } else {
+          await prisma.question.delete({ where: { id } });
+        }
       } catch (e: any) {
         // FK Restrict: câu còn trong nhóm -> 409 hướng dẫn thay vì 500
         if (e?.code === 'P2003') {

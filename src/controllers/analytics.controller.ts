@@ -31,17 +31,18 @@ export const AnalyticsController = {
         });
       }
 
-      const scores = attempts.map((attempt) => attempt.totalScore || 0);
+      // Điểm null (đề không có câu) bị loại khỏi trung bình/cao nhất thay vì kéo về 0 — khớp dashboard.
+      const scores = attempts.flatMap((attempt) => (typeof attempt.totalScore === 'number' ? [attempt.totalScore] : []));
       const highestScore = scores.length ? Math.max(...scores) : 0;
       const totalScore = scores.reduce((acc: number, cur: number) => acc + cur, 0);
-      const averageScore = totalTestsTaken ? Math.round(totalScore / totalTestsTaken) : 0;
+      const averageScore = scores.length ? Math.round(totalScore / scores.length) : 0;
 
       // Lịch sử điểm số theo thời gian (dùng vẽ biểu đồ đường xu hướng)
       const scoreHistory = attempts
-        .filter((attempt) => attempt.submittedAt)
+        .filter((attempt) => attempt.submittedAt && typeof attempt.totalScore === 'number')
         .map((attempt) => ({
           date: attempt.submittedAt as Date,
-          score: attempt.totalScore || 0,
+          score: attempt.totalScore as number,
         }));
 
       return res.status(200).json({
@@ -56,7 +57,7 @@ export const AnalyticsController = {
       });
     } catch (error: any) {
       console.error('[Analytics Overview Error]:', error);
-      return res.status(500).json({ success: false, message: error.message });
+      return res.status(500).json({ success: false, message: 'Không thể tải tổng quan lúc này.' });
     }
   },
 
@@ -145,10 +146,9 @@ export const AnalyticsController = {
 
     } catch (error: any) {
       console.error('[Analytics Error]:', error);
-      return res.status(500).json({ 
-        success: false, 
+      return res.status(500).json({
+        success: false,
         message: 'Lỗi server khi phân tích điểm yếu.',
-        error: error.message 
       });
     }
   },

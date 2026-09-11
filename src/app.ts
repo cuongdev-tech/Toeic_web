@@ -59,7 +59,9 @@ app.get('/api/health', async (_req: Request, res: Response) => {
 
 app.use('/api/v1', masterRouter);
 app.use((req: Request, res: Response) => {
-  res.status(404).json({ success: false, status: 'error', message: `Không tìm thấy API: ${req.method} ${req.originalUrl}` });
+  // Không echo originalUrl thô (reflected content/log injection): chỉ báo method + prefix chuẩn.
+  const safePath = req.path.startsWith('/api/') ? 'API' : 'trang';
+  res.status(404).json({ success: false, status: 'error', message: `Không tìm thấy ${safePath} yêu cầu.` });
 });
 app.use(errorHandler);
 
