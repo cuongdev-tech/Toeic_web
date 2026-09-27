@@ -18,63 +18,69 @@ import {
 const FEATURES = [
   {
     icon: <Timer className="w-6 h-6" />,
-    title: 'Thi thử tính giờ thật',
-    desc: 'Đồng hồ do server quản lý, tự nộp khi hết giờ, chống gian lận chuyển tab.',
-    tint: { background: 'var(--color-primary-50)', color: 'var(--color-primary-600)' },
+    title: 'Thi thử bấm giờ như đi thi',
+    desc: 'Hết giờ tự nộp. Lỡ chuyển tab cũng bị ghi lại nên khỏi gian lận với chính mình.',
+    tint: { background: '#eef2ff', color: '#4f46e5' },
   },
   {
     icon: <BarChart3 className="w-6 h-6" />,
-    title: 'Chấm điểm + phân tích yếu',
-    desc: 'Điểm Listening/Reading chuẩn 990, accuracy chi tiết tới từng Part.',
-    tint: { background: 'var(--color-info-50)', color: 'var(--color-info-600)' },
+    title: 'Chấm điểm, chỉ rõ Part yếu',
+    desc: 'Điểm Nghe / Đọc theo thang 990. Biết mình rớt ở Part mấy để ôn cho trúng.',
+    tint: { background: '#eff6ff', color: '#2563eb' },
   },
   {
     icon: <BookX className="w-6 h-6" />,
-    title: 'Sổ tay câu sai',
-    desc: 'Mọi câu từng sai gom một chỗ, làm đúng ở bài sau tự đánh dấu đã vững.',
-    tint: { background: 'var(--color-danger-50)', color: 'var(--color-danger-600)' },
+    title: 'Sổ câu sai của riêng bạn',
+    desc: 'Câu nào làm sai là gom lại một chỗ. Làm đúng ở đề sau thì tự gạch khỏi sổ.',
+    tint: { background: '#fef2f2', color: '#dc2626' },
   },
   {
     icon: <Layers className="w-6 h-6" />,
-    title: 'Flashcard từ vựng',
-    desc: 'Thẻ lật 3D, nhắc ôn giãn cách, kho từ theo chủ đề TOEIC.',
-    tint: { background: 'var(--color-success-50)', color: 'var(--color-success-600)' },
+    title: 'Học từ bằng flashcard',
+    desc: 'Lật thẻ, nghe phát âm, app nhắc ôn đúng lúc để nhớ lâu chứ không học vẹt.',
+    tint: { background: '#ecfdf5', color: '#059669' },
   },
   {
     icon: <Flame className="w-6 h-6" />,
-    title: 'Streak, BXH & huy hiệu',
-    desc: 'Chuỗi ngày học, bảng xếp hạng, 12 huy hiệu giữ lửa mỗi ngày.',
-    tint: { background: 'var(--color-warning-50)', color: 'var(--color-warning-600)' },
+    title: 'Chuỗi ngày học, xếp hạng, huy hiệu',
+    desc: 'Học liền mấy ngày là có lửa. Có bảng xếp hạng để đua vui với bạn bè.',
+    tint: { background: '#fffbeb', color: '#d97706' },
   },
   {
     icon: <Compass className="w-6 h-6" />,
-    title: 'Lộ trình ôn mỗi ngày',
-    desc: 'Dashboard chỉ thẳng 3 Part yếu nhất + đề phù hợp để luyện ngay.',
-    tint: { background: 'var(--color-primary-50)', color: 'var(--color-primary-700)' },
+    title: 'Mỗi ngày mở ra là biết học gì',
+    desc: 'App chỉ thẳng 3 Part đang yếu nhất, bấm vào là luyện được ngay.',
+    tint: { background: '#fff7ed', color: '#ea580c' },
   },
 ];
 
 const SAMPLE_TESTS = [
   {
-    title: 'TOEIC Sprint 30 — Luyện đề ngắn',
-    desc: 'Đề ngắn phủ Part 2/3/5/6/7. Luyện hằng ngày giữ streak.',
+    title: 'Đề Sprint 30 phút',
+    desc: 'Đề ngắn, đủ Part 2/3/5/6/7. Bận mấy cũng ráng được một đề mỗi ngày.',
     meta: '30 phút • 19 câu',
+    tag: 'Đề ngắn',
+    tagCls: 'border border-orange-200 bg-orange-50 text-orange-700',
   },
   {
-    title: 'TOEIC Listening Focus 45',
-    desc: 'Part 2/3/4, mỗi đoạn hội thoại kèm transcript đối chiếu.',
+    title: 'Tủ Nghe 45 phút',
+    desc: 'Chỉ Part 2/3/4. Nghe xong có transcript để dò lại từng câu.',
     meta: '45 phút • 13 câu',
+    tag: 'Luyện nghe',
+    tagCls: 'border border-sky-200 bg-sky-50 text-sky-700',
   },
   {
-    title: 'TOEIC Reading Focus 60',
-    desc: 'Part 5/6/7 với giải thích ngữ pháp chi tiết từng câu.',
+    title: 'Tủ Đọc 60 phút',
+    desc: 'Part 5/6/7, câu nào cũng có giải thích ngữ pháp dễ hiểu.',
     meta: '60 phút • 18 câu',
+    tag: 'Luyện đọc',
+    tagCls: 'border border-emerald-200 bg-emerald-50 text-emerald-700',
   },
 ];
 
 const DEMO_ACCOUNTS = [
-  { label: 'Học viên', email: 'an@toeic.local', password: 'Student123!' },
-  { label: 'Quản trị', email: 'admin@toeic.local', password: 'Admin123!' },
+  { label: 'Tài khoản bạn học', email: 'an@toeic.local', password: 'Student123!' },
+  { label: 'Tài khoản quản trị', email: 'admin@toeic.local', password: 'Admin123!' },
 ];
 
 function CopyButton({ text }: { text: string }) {
@@ -109,56 +115,61 @@ export default function Landing() {
   return (
     <div className="w-full">
       {/* HERO */}
-      <section className="relative overflow-hidden bg-admin-950 text-white">
-        <div className="absolute -left-24 -top-32 h-80 w-80 rounded-full border-[36px] border-primary-400/20" />
-        <div className="absolute -right-20 -bottom-28 h-72 w-72 rounded-full border-[28px] border-warning-500/20" />
+      <section className="relative overflow-hidden text-white" style={{ background: 'linear-gradient(125deg,#1e1b4b 0%,#4f46e5 42%,#7c3aed 68%,#f97316 115%)' }}>
+        <div className="absolute -left-24 -top-32 h-80 w-80 rounded-full border-[36px] border-white/10" />
+        <div className="absolute -right-20 -bottom-28 h-72 w-72 rounded-full border-[28px] border-amber-300/25" />
+        <div className="absolute left-1/2 top-10 h-40 w-[36rem] -translate-x-1/2 rounded-full bg-orange-400/20 blur-3xl" />
         <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 sm:py-24 text-center">
-          <span className="badge bg-white/10 text-warning-300 border border-white/15">
-            Luyện TOEIC thông minh • Miễn phí
+          <span className="badge bg-white/10 text-amber-100/90 border border-white/20 font-medium">
+            Miễn phí, học mỗi ngày một ít
           </span>
-          <h1 className="mt-5 text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight leading-tight">
-            Chinh phục TOEIC<br className="hidden sm:block" /> theo cách của bạn
+          <h1 className="mt-5 text-4xl sm:text-5xl font-semibold tracking-normal leading-[1.15]">
+            Luyện TOEIC mỗi ngày,<br className="hidden sm:block" /> tăng điểm từ từ
           </h1>
-          <p className="mt-5 max-w-2xl mx-auto text-base sm:text-lg leading-8 text-slate-300">
-            Thi thử tính giờ chuẩn 990 điểm, phân tích điểm yếu tới từng Part,
-            sổ câu sai và lộ trình ôn mỗi ngày — tất cả trong một nơi.
+          <p className="mt-5 max-w-2xl mx-auto text-base sm:text-lg leading-8 text-indigo-100/85 font-normal">
+            Thi thử bấm giờ, chữa chi tiết tới từng Part, sổ câu sai và thẻ từ nhắc ôn —
+            gom hết vào một chỗ để bạn chỉ việc mở ra học.
           </p>
           <div className="mt-8 flex flex-col sm:flex-row gap-3 justify-center">
             <Link
               to="/register"
-              className="inline-flex items-center justify-center gap-2 rounded-inner bg-white px-8 py-3.5 font-bold text-admin-950 hover:bg-primary-50 transition-colors"
+              className="inline-flex items-center justify-center gap-2 rounded-inner bg-amber-400 px-8 py-3.5 font-semibold text-slate-950 hover:bg-amber-300 transition-colors shadow-lg shadow-orange-900/30"
             >
-              Bắt đầu miễn phí <ArrowRight className="w-4 h-4" />
+              Học thử miễn phí <ArrowRight className="w-4 h-4" />
             </Link>
             <Link
               to="/login"
-              className="inline-flex items-center justify-center gap-2 rounded-inner border border-white/25 px-8 py-3.5 font-semibold text-white hover:bg-white/10 transition-colors"
+              className="inline-flex items-center justify-center gap-2 rounded-inner border border-white/30 px-8 py-3.5 font-semibold text-white hover:bg-white/10 transition-colors"
             >
-              Tôi đã có tài khoản
+              Mình đã có tài khoản
             </Link>
           </div>
-          <div className="mt-10 flex flex-wrap justify-center gap-x-8 gap-y-3 text-sm text-slate-300">
-            {[['3', 'đề thi thực chiến'], ['50+', 'câu hỏi có giải thích'], ['7', 'Parts TOEIC'], ['990', 'thang điểm chuẩn']].map(([num, label]) => (
+          <div className="mt-10 flex flex-wrap justify-center gap-x-8 gap-y-3 text-sm text-indigo-100">
+            {[['7', 'đề để luyện ngay'], ['130+', 'câu có giải thích'], ['7', 'part Nghe — Đọc'], ['990', 'thang điểm thi thật']].map(([num, label]) => (
               <div key={label} className="flex items-baseline gap-2">
-                <span className="text-2xl font-extrabold text-white">{num}</span>
+                <span className="text-2xl font-semibold text-white">{num}</span>
                 <span>{label}</span>
               </div>
             ))}
           </div>
         </div>
+        <svg viewBox="0 0 1440 70" className="block w-full text-[#fdf6ee]" preserveAspectRatio="none" aria-hidden="true">
+          <path d="M0,40 C360,80 1080,0 1440,40 L1440,70 L0,70 Z" fill="currentColor" />
+        </svg>
       </section>
 
       {/* TÍNH NĂNG */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
-        <p className="section-label text-center">Vì sao học ở TOEIC Master?</p>
-        <h2 className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900 text-center">Mọi thứ bạn cần để tăng điểm</h2>
+        <p className="section-label text-center">Có gì trong này?</p>
+        <h2 className="mt-2 text-2xl sm:text-3xl font-semibold text-slate-900 text-center">Đủ đồ nghề để bạn tăng điểm</h2>
+        <p className="text-center text-slate-500 mt-2">Không màu mè. Cái nào cũng dùng được ngay sau khi đăng ký.</p>
         <div className="mt-8 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
           {FEATURES.map((f) => (
-            <div key={f.title} className="card p-6 transition-all hover:-translate-y-1 hover:shadow-card-hover">
-              <span className="inline-flex items-center justify-center w-12 h-12 rounded-xl mb-4" style={f.tint}>
+            <div key={f.title} className="card card-accent p-6 transition-all hover:-translate-y-1 hover:shadow-card-hover">
+              <span className="inline-flex items-center justify-center w-12 h-12 rounded-2xl mb-4 shadow-sm" style={f.tint}>
                 {f.icon}
               </span>
-              <h3 className="font-bold text-slate-900 text-lg">{f.title}</h3>
+              <h3 className="font-semibold text-slate-900 text-lg">{f.title}</h3>
               <p className="text-sm text-slate-500 mt-1.5 leading-6">{f.desc}</p>
             </div>
           ))}
@@ -166,19 +177,20 @@ export default function Landing() {
       </section>
 
       {/* 3 BƯỚC */}
-      <section style={{ background: 'var(--color-primary-50)' }}>
+      <section className="border-y border-orange-100" style={{ background: 'linear-gradient(180deg,#fff4e6,#fdf6ee)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14">
-          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 text-center">Bắt đầu trong 3 bước</h2>
+          <h2 className="text-2xl sm:text-3xl font-semibold text-slate-900 text-center">Mất 3 bước là học được</h2>
+          <p className="text-center text-slate-500 mt-2">Đừng loay hoay setup, vào là học luôn.</p>
           <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-5">
             {[
-              { icon: <UserPlus className="w-6 h-6" />, title: 'Đăng ký 30 giây', desc: 'Chỉ cần email và họ tên, không cần thẻ.' },
-              { icon: <PenLine className="w-6 h-6" />, title: 'Làm 1 đề Sprint', desc: '30 phút là đủ để hệ thống hiểu trình độ bạn.' },
-              { icon: <TrendingUp className="w-6 h-6" />, title: 'Ôn theo lộ trình', desc: 'Dashboard chỉ 3 Part yếu nhất để luyện mỗi ngày.' },
+              { icon: <UserPlus className="w-6 h-6" />, title: 'Đăng ký 30 giây', desc: 'Chỉ cần email với tên, không cần thẻ gì hết.' },
+              { icon: <PenLine className="w-6 h-6" />, title: 'Làm 1 đề ngắn', desc: '30 phút là app biết bạn đang yếu Part nào.' },
+              { icon: <TrendingUp className="w-6 h-6" />, title: 'Học theo gợi ý', desc: 'Mỗi ngày mở “Hôm nay học gì” là có việc sẵn.' },
             ].map((s, i) => (
-              <div key={s.title} className="bg-white rounded-card border border-primary-100 p-6 text-center">
-                <span className="badge mx-auto" style={{ background: 'var(--color-primary-600)', color: '#fff' }}>Bước {i + 1}</span>
-                <span className="mx-auto mt-4 inline-flex items-center justify-center w-12 h-12 rounded-xl bg-primary-50 text-primary-600">{s.icon}</span>
-                <h3 className="font-bold text-slate-900 mt-3">{s.title}</h3>
+              <div key={s.title} className="bg-white rounded-card border border-orange-100 p-6 text-center shadow-[0_8px_24px_rgba(120,72,20,0.08)]">
+                <span className="badge mx-auto" style={{ background: i === 1 ? '#ea580c' : '#4f46e5', color: '#fff' }}>Bước {i + 1}</span>
+                <span className={`mx-auto mt-4 inline-flex items-center justify-center w-12 h-12 rounded-2xl ${i === 1 ? 'bg-orange-50 text-orange-600' : i === 2 ? 'bg-emerald-50 text-emerald-600' : 'bg-indigo-50 text-indigo-600'}`}>{s.icon}</span>
+                <h3 className="font-semibold text-slate-900 mt-3">{s.title}</h3>
                 <p className="text-sm text-slate-500 mt-1">{s.desc}</p>
               </div>
             ))}
@@ -188,13 +200,13 @@ export default function Landing() {
 
       {/* ĐỀ MẪU */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-20">
-        <p className="section-label text-center">Kho đề thực chiến</p>
-        <h2 className="mt-2 text-2xl sm:text-3xl font-bold text-slate-900 text-center">Làm thử các đề này sau khi đăng ký</h2>
+        <p className="section-label text-center">Kho đề</p>
+        <h2 className="mt-2 text-2xl sm:text-3xl font-semibold text-slate-900 text-center">Đăng ký xong là có đề để làm</h2>
         <div className="mt-8 grid grid-cols-1 md:grid-cols-3 gap-5">
           {SAMPLE_TESTS.map((t) => (
-            <div key={t.title} className="card p-6 flex flex-col">
-              <span className="badge border border-warning-200 bg-warning-50 text-warning-700 w-fit">Mock Test</span>
-              <h3 className="font-bold text-slate-900 text-lg mt-3">{t.title}</h3>
+            <div key={t.title} className="card card-accent p-6 flex flex-col">
+              <span className={`badge w-fit ${t.tagCls}`}>{t.tag}</span>
+              <h3 className="font-semibold text-slate-900 text-lg mt-3">{t.title}</h3>
               <p className="text-sm text-slate-500 mt-1.5 flex-1">{t.desc}</p>
               <p className="text-xs font-semibold text-slate-400 mt-3">{t.meta}</p>
               <Link to="/register" className="btn-primary w-full mt-4">
@@ -207,13 +219,13 @@ export default function Landing() {
 
       {/* DÙNG THỬ NHANH */}
       <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pb-14">
-        <div className="card md:p-8" style={{ background: 'var(--color-background)' }}>
-          <h2 className="font-bold text-slate-900 text-lg">Muốn xem nhanh bên trong?</h2>
-          <p className="text-sm text-slate-500 mt-1">Đăng nhập bằng tài khoản demo, không cần đăng ký:</p>
+        <div className="card card-peach md:p-8">
+          <h2 className="font-semibold text-slate-900 text-lg">Muốn ngó trước bên trong?</h2>
+          <p className="text-sm text-slate-500 mt-1">Lấy tài khoản dùng thử này đăng nhập luôn, khỏi đăng ký:</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-4">
             {DEMO_ACCOUNTS.map((a) => (
-              <div key={a.email} className="bg-white rounded-inner border border-slate-200 p-4 text-sm">
-                <p className="font-bold text-slate-900">{a.label}</p>
+              <div key={a.email} className="bg-white rounded-inner border border-orange-100 p-4 text-sm shadow-sm">
+                <p className="font-semibold text-slate-900">{a.label}</p>
                 <p className="flex items-center gap-1.5 text-slate-600 mt-1.5 font-mono text-[13px]">
                   {a.email} <CopyButton text={a.email} />
                 </p>
@@ -224,19 +236,19 @@ export default function Landing() {
             ))}
           </div>
           <Link to="/login" className="btn-secondary mt-4">
-            Tới trang đăng nhập <ArrowRight className="w-4 h-4" />
+            Qua trang đăng nhập <ArrowRight className="w-4 h-4" />
           </Link>
         </div>
       </section>
 
       {/* CTA CUỐI */}
-      <section className="bg-primary-600">
+      <section style={{ background: 'linear-gradient(120deg,#312e81,#6d28d9 55%,#ea580c 130%)' }}>
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 text-center text-white">
-          <h2 className="text-2xl sm:text-3xl font-bold">Hôm nay là ngày tốt để bắt đầu chuỗi streak đầu tiên</h2>
-          <p className="mt-2 text-primary-100">Miễn phí • Không cần thẻ • 30 giây đăng ký</p>
+          <h2 className="text-2xl sm:text-3xl font-semibold">Bắt đầu chuỗi ngày học đầu tiên hôm nay</h2>
+          <p className="mt-2 text-indigo-100">Miễn phí • Không cần thẻ • Đăng ký chưa tới 1 phút</p>
           <Link
             to="/register"
-            className="mt-6 inline-flex items-center justify-center gap-2 rounded-inner bg-white px-10 py-3.5 font-bold text-primary-700 hover:bg-primary-50 transition-colors"
+            className="mt-6 inline-flex items-center justify-center gap-2 rounded-inner bg-amber-400 px-10 py-3.5 font-semibold text-slate-950 hover:bg-amber-300 transition-colors shadow-lg"
           >
             Tạo tài khoản ngay <ArrowRight className="w-4 h-4" />
           </Link>

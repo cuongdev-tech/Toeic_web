@@ -3,7 +3,7 @@ import bcrypt from 'bcrypt';
 import crypto from 'node:crypto';
 import { prisma } from '../config/prisma';
 import { AttemptStatus, Role } from '@prisma/client';
-import { computeStreak } from '../utils/streak';
+import { computeStreak, toVnDayNumber } from '../utils/streak';
 import { STANDARD_DURATION_MIN } from '../utils/toeic-standard';
 import { getStandardLockMessage, getStructureReport } from '../utils/test-structure';
 import type { StructureReport } from '../utils/toeic-standard';
@@ -350,17 +350,18 @@ export const getUsers = async (req: Request, res: Response) => {
       return res.status(400).json({ success: false, message: 'limit phải từ 1 đến 100.' });
     }
     const where = { role: Role.STUDENT };
-    const [total, users] = await Promise.all([
-      prisma.user.count({ where }),
-      prisma.user.findMany({
-        where,
-        select: { id: true, email: true, fullName: true, isActive: true, targetScore: true, createdAt: true, _count: { select: { testAttempts: true } } },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-    ]);
-    return res.json({ success: true, data: { users, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
+    const total = await prisma.user.count({ where });
+    // Clamp trang (đồng nhất GET /tests và my-history): client không kẹt trang trống.
+    const totalPages = Math.ceil(total / limit);
+    const safePage = totalPages ? Math.min(page, totalPages) : 1;
+    const users = await prisma.user.findMany({
+      where,
+      select: { id: true, email: true, fullName: true, isActive: true, targetScore: true, createdAt: true, _count: { select: { testAttempts: true } } },
+      orderBy: { createdAt: 'desc' },
+      skip: (safePage - 1) * limit,
+      take: limit,
+    });
+    return res.json({ success: true, data: { users, pagination: { page: safePage, limit, total, totalPages } } });
   } catch (error: any) {
     return res.status(500).json({ success: false, message: 'Không thể tải danh sách học viên.' });
   }
@@ -379,7 +380,7 @@ export const getUserDetail = async (req: Request, res: Response) => {
     });
     if (!user) return res.status(404).json({ success: false, message: 'Không tìm thấy học viên.' });
 
-    const [submitted, recent, wrongGroups, vocabCount] = await Promise.all([
+    const [submitted, recent, wrongGroups, vocabCount, sessionDates] = await Promise.all([
       prisma.testAttempt.findMany({
         where: { userId, status: AttemptStatus.SUBMITTED },
         select: { totalScore: true, submittedAt: true, startedAt: true },
@@ -399,6 +400,7 @@ export const getUserDetail = async (req: Request, res: Response) => {
         take: 5,
       }),
       prisma.vocabulary.count({ where: { userId } }),
+      prisma.practiceSession.findMany({ where: { userId }, select: { createdAt: true } }),
     ]);
 
     // Điểm null loại khỏi trung bình/cao nhất, chart dùng submittedAt — khớp dashboard/analytics.
@@ -423,6 +425,8 @@ export const getUserDetail = async (req: Request, res: Response) => {
           submitted
             .filter((a) => a.submittedAt)
             .map((a) => ({ startedAt: a.submittedAt as Date, submittedAt: a.submittedAt, status: 'SUBMITTED' as const })),
+          new Date(),
+          sessionDates.map((s) => toVnDayNumber(new Date(s.createdAt))),
         ),
         scoreHistory: submitted
           .filter((a) => a.submittedAt && typeof a.totalScore === 'number')
@@ -538,16 +542,17 @@ export const getAuditLogs = async (req: Request, res: Response) => {
     if (!Number.isFinite(limit) || limit < 1 || limit > 100) {
       return res.status(400).json({ success: false, message: 'limit phải từ 1 đến 100.' });
     }
-    const [total, logs] = await Promise.all([
-      prisma.auditLog.count(),
-      prisma.auditLog.findMany({
-        include: { actor: { select: { email: true, fullName: true } } },
-        orderBy: { createdAt: 'desc' },
-        skip: (page - 1) * limit,
-        take: limit,
-      }),
-    ]);
-    return res.json({ success: true, data: { logs, pagination: { page, limit, total, totalPages: Math.ceil(total / limit) } } });
+    const total = await prisma.auditLog.count();
+    // Clamp trang (đồng nhất các list khác): client không kẹt trang trống.
+    const totalPages = Math.ceil(total / limit);
+    const safePage = totalPages ? Math.min(page, totalPages) : 1;
+    const logs = await prisma.auditLog.findMany({
+      include: { actor: { select: { email: true, fullName: true } } },
+      orderBy: { createdAt: 'desc' },
+      skip: (safePage - 1) * limit,
+      take: limit,
+    });
+    return res.json({ success: true, data: { logs, pagination: { page: safePage, limit, total, totalPages } } });
   } catch {
     return res.status(500).json({ success: false, message: 'Không thể tải audit log.' });
   }

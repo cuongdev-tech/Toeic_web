@@ -1,11 +1,13 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
+import { letterOf, parseOptionsList as parseOptions, stripPrefix as stripOptionPrefix } from '../lib/options';
 import {
   ChevronLeft,
   CheckCircle2,
   XCircle,
   AlertTriangle,
+  Dumbbell,
   Loader2,
   FileText,
   MessageCircle,
@@ -43,46 +45,11 @@ interface ReviewData {
   readingScore: number;
   totalScore: number;
   cheatCount: number;
+  isLate?: boolean;
   details: ReviewDetail[];
 }
 
 type StatusFilter = 'all' | 'correct' | 'wrong' | 'skipped';
-
-function normalizeOption(value: unknown): string {
-  if (typeof value === 'string') return value;
-  if (value && typeof value === 'object') {
-    const obj = value as Record<string, unknown>;
-    const id = typeof obj.id === 'string' ? obj.id : '';
-    const text = typeof obj.text === 'string' ? obj.text : (typeof obj.label === 'string' ? obj.label : '');
-    if (id && text) return `${id}. ${text.replace(/^[A-D][\.\):\-]\s*/, '')}`;
-    if (text) return text;
-  }
-  return String(value ?? '');
-}
-
-function parseOptions(optionsInput: unknown): string[] {
-  if (Array.isArray(optionsInput)) return optionsInput.map(normalizeOption).filter(Boolean);
-  if (typeof optionsInput === 'string') {
-    try {
-      const parsed = JSON.parse(optionsInput);
-      if (Array.isArray(parsed)) return parsed.map(normalizeOption).filter(Boolean);
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
-
-/** Chữ cái đáp án (A-D). Strict: chỉ prefix "A. "/"(B)"..., còn lại fallback vị trí ("Despite..." không phải A). */
-function letterOf(optionText: string, idx: number): string {
-  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/);
-  return m ? m[1] : String.fromCharCode(65 + idx);
-}
-
-/** Bỏ prefix "A. " khi hiển thị vì đã có vòng tròn chữ cái. Regex thay cho substring(3) giòn. */
-function stripOptionPrefix(optionText: string): string {
-  return optionText.replace(/^\s*\(?[A-D][\.\):\-]\s*/, '');
-}
 
 export default function TestReview() {
   const { attemptId } = useParams<{ attemptId: string }>();
@@ -136,13 +103,33 @@ export default function TestReview() {
 
   const wrongList = useMemo(() => (data?.details || []).filter((d) => !d.isCorrect), [data]);
 
+  // Part tệ nhất bài này (cần >= 3 câu mới đủ tin) để gợi ý luyện ngay — tính ở client, 0 API.
+  const worstPart = useMemo(() => {
+    const stats = new Map<number, { correct: number; total: number }>();
+    for (const d of data?.details || []) {
+      const e = stats.get(d.partNumber) ?? { correct: 0, total: 0 };
+      e.total += 1;
+      if (d.isCorrect) e.correct += 1;
+      stats.set(d.partNumber, e);
+    }
+    let worst: { part: number; pct: number } | null = null;
+    for (const [part, s] of stats) {
+      if (s.total < 3) continue;
+      const pct = Math.round((s.correct / s.total) * 100);
+      if (!worst || pct < worst.pct) worst = { part, pct };
+    }
+    return worst;
+  }, [data]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return (data?.details || [])
       .map((detail, originalIndex) => ({ detail, originalIndex }))
       .filter(({ detail }) => {
         if (statusFilter === 'correct' && !detail.isCorrect) return false;
-        if (statusFilter === 'wrong' && detail.isCorrect) return false;
+        // Tab "Sai" không gồm câu bỏ trống (đã có tab "Bỏ trống" riêng);
+        // wrongList dùng để retry vẫn giữ cả bỏ trống.
+        if (statusFilter === 'wrong' && (detail.isCorrect || detail.selectedOption === null)) return false;
         if (statusFilter === 'skipped' && detail.selectedOption !== null) return false;
         if (partFilter !== 0 && detail.partNumber !== partFilter) return false;
         if (q && !detail.questionText.toLowerCase().includes(q)) return false;
@@ -223,19 +210,19 @@ export default function TestReview() {
   if (!data) return null;
 
   return (
-    <div className="min-h-screen bg-background font-sans">
+    <div className="min-h-screen font-sans">
       {/* HEADER */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-40">
+      <header className="bg-[#fffaf3]/95 border-b border-orange-100 sticky top-0 z-40 backdrop-blur">
         <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
           <button
             onClick={() => navigate('/tests')}
             className="flex items-center gap-2 text-slate-500 hover:text-slate-900 transition-colors font-medium"
           >
             <ChevronLeft className="w-5 h-5" />
-            <span>Thư viện đề thi</span>
+            <span>Về kho đề</span>
           </button>
-          <h1 className="font-bold text-lg text-slate-900">
-            Kết Quả & Giải Thích Chi Tiết
+          <h1 className="font-semibold text-lg text-slate-900">
+            Kết quả bài làm
           </h1>
           <div className="w-24"></div> {/* Balance header flex */}
         </div>
@@ -243,34 +230,40 @@ export default function TestReview() {
 
       <main className="max-w-5xl mx-auto px-4 py-8 space-y-8">
         {/* SCORE BOARD */}
-        <section className="card md:p-8">
-          <div className="grid grid-cols-2 md:grid-cols-4 gap-6">
+        <section className="hero hero-indigo !p-6 sm:!p-8">
+          <p className="hero-eyebrow text-center">Kết quả bài vừa làm</p>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
             <div className="flex flex-col items-center justify-center p-4 bg-primary-50 rounded-xl border border-primary-100">
-              <span className="text-sm font-semibold text-primary-600 uppercase tracking-wider mb-1">Tổng điểm</span>
-              <span className="text-4xl font-extrabold text-primary-900">{data.totalScore}<span className="text-lg text-primary-400 font-medium">/990</span></span>
+              <span className="text-sm font-semibold text-primary-600 mb-1">Tổng điểm</span>
+              <span className="text-4xl font-semibold text-primary-900">{data.totalScore}<span className="text-lg text-primary-400 font-medium">/990</span></span>
             </div>
             <div className="flex flex-col items-center justify-center p-4 bg-score-listening-soft rounded-inner border border-info-100">
-              <span className="text-sm font-semibold text-score-listening uppercase tracking-wider mb-1">Listening</span>
-              <span className="text-3xl font-bold text-score-listening-ink">{data.listeningScore}<span className="text-base text-score-listening font-medium">/495</span></span>
+              <span className="text-sm font-semibold text-score-listening mb-1">Listening</span>
+              <span className="text-3xl font-semibold text-score-listening-ink">{data.listeningScore}<span className="text-base text-score-listening font-medium">/495</span></span>
             </div>
             <div className="flex flex-col items-center justify-center p-4 bg-score-reading-soft rounded-inner border border-success-100">
-              <span className="text-sm font-semibold text-score-reading uppercase tracking-wider mb-1">Reading</span>
-              <span className="text-3xl font-bold text-score-reading-ink">{data.readingScore}<span className="text-base text-score-reading font-medium">/495</span></span>
+              <span className="text-sm font-semibold text-score-reading mb-1">Reading</span>
+              <span className="text-3xl font-semibold text-score-reading-ink">{data.readingScore}<span className="text-base text-score-reading font-medium">/495</span></span>
             </div>
             <div className={`flex flex-col items-center justify-center p-4 rounded-xl border ${data.cheatCount > 0 ? 'bg-danger-50 border-danger-100' : 'bg-slate-50 border-slate-100'}`}>
               <div className="flex items-center gap-1 mb-1">
                 {data.cheatCount > 0 && <AlertTriangle className="w-4 h-4 text-danger-600" />}
-                <span className={`text-sm font-semibold uppercase tracking-wider ${data.cheatCount > 0 ? 'text-danger-600' : 'text-slate-500'}`}>
-                  Vi phạm
+                <span className={`text-sm font-semibold ${data.cheatCount > 0 ? 'text-danger-600' : 'text-slate-500'}`}>
+                  Rời màn hình
                 </span>
               </div>
-              <span className={`text-3xl font-bold ${data.cheatCount > 0 ? 'text-danger-700' : 'text-slate-700'}`}>
+              <span className={`text-3xl font-semibold ${data.cheatCount > 0 ? 'text-danger-700' : 'text-slate-700'}`}>
                 {data.cheatCount} <span className="text-base font-medium opacity-50">lần</span>
               </span>
             </div>
           </div>
 
           {/* Hành động sau khi xem điểm */}
+          {data.isLate && (
+            <p className="mt-4 text-sm text-warning-700 bg-warning-50 border border-warning-200 rounded-inner p-3">
+              Bài này nộp hơi muộn so với giờ, nhưng điểm vẫn tính bình thường.
+            </p>
+          )}
           <div className="mt-6 flex flex-col sm:flex-row gap-3">
             <button
               onClick={startRetry}
@@ -283,6 +276,12 @@ export default function TestReview() {
             <button onClick={() => navigate('/analytics')} className="btn-secondary flex-1">
               Xem phân tích điểm yếu
             </button>
+            {worstPart && (
+              <button onClick={() => navigate(`/practice?part=${worstPart.part}`)} className="btn-secondary flex-1" title={`Part ${worstPart.part} đúng ${worstPart.pct}% ở bài này`}>
+                <Dumbbell className="w-4 h-4" />
+                Luyện Part {worstPart.part} ngay
+              </button>
+            )}
           </div>
         </section>
 
@@ -291,7 +290,7 @@ export default function TestReview() {
           <section className="space-y-6">
             <div className="card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div>
-                <h2 className="font-bold text-slate-900">Luyện lại câu sai</h2>
+                <h2 className="font-semibold text-slate-900">Luyện lại câu sai</h2>
                 <p className="text-sm text-slate-500 mt-1" aria-live="polite">
                   {retryChecked
                     ? `Kết quả luyện tập: ${retryScore}/${wrongList.length} câu đúng`
@@ -328,7 +327,7 @@ export default function TestReview() {
               return (
                 <div key={q.questionId} className="card md:p-8">
                   <div className="flex gap-4 mb-6">
-                    <div className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${
+                    <div className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm ${
                       showResult
                         ? pickedCorrect ? 'bg-success-100 text-success-700' : 'bg-danger-100 text-danger-700'
                         : 'bg-primary-100 text-primary-700'
@@ -354,7 +353,7 @@ export default function TestReview() {
                           onClick={() => setRetryAnswers(prev => ({ ...prev, [q.questionId]: letter }))}
                           className={`w-full flex items-center p-4 rounded-xl border-2 text-left transition-all ${cls} disabled:cursor-default`}
                         >
-                          <span className="w-7 h-7 rounded-full border-2 flex items-center justify-center mr-4 shrink-0 font-bold text-sm border-current">
+                          <span className="w-7 h-7 rounded-full border-2 flex items-center justify-center mr-4 shrink-0 font-semibold text-sm border-current">
                             {letter}
                           </span>
                           <span className="text-base">{stripOptionPrefix(optionText)}</span>
@@ -442,8 +441,8 @@ export default function TestReview() {
                 {/* Context Block */}
                 {hasMedia && (
                   <div className="card md:p-8">
-                    <h4 className="text-sm font-bold text-primary-600 mb-6 flex items-center gap-2 uppercase tracking-wider">
-                      <FileText className="w-4 h-4" /> Part {q.partNumber} Context
+                    <h4 className="text-sm font-semibold text-primary-600 mb-6 flex items-center gap-2">
+                      <FileText className="w-4 h-4" /> Đoạn chung — Part {q.partNumber}
                     </h4>
 
                     {q.audioUrl && (
@@ -457,7 +456,7 @@ export default function TestReview() {
 
                     {q.imageUrl && (
                       <div className="mb-6 flex justify-center">
-                        <img src={q.imageUrl} alt="Context" className="max-w-full h-auto rounded-xl border border-slate-200 shadow-sm" />
+                        <img src={q.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-xl border border-slate-200 shadow-sm" />
                       </div>
                     )}
 
@@ -476,7 +475,7 @@ export default function TestReview() {
                   <div className={`absolute top-0 left-0 w-1.5 h-full ${q.isCorrect ? 'bg-success-500' : 'bg-danger-500'}`}></div>
 
                   <div className="flex gap-4 mb-6">
-                    <div className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center font-bold text-sm ${
+                    <div className={`shrink-0 w-10 h-10 rounded-full flex items-center justify-center font-semibold text-sm ${
                       q.isCorrect ? 'bg-success-100 text-success-700' : 'bg-danger-100 text-danger-700'
                     }`}>
                       {index + 1}
@@ -529,7 +528,7 @@ export default function TestReview() {
                           key={optIdx}
                           className={`relative flex items-center p-4 rounded-xl border-2 transition-all ${optionClass}`}
                         >
-                          <div className={`w-7 h-7 rounded-full border-2 flex items-center justify-center mr-4 shrink-0 font-bold text-sm ${
+                          <div className={`w-7 h-7 rounded-full border-2 flex items-center justify-center mr-4 shrink-0 font-semibold text-sm ${
                             isCorrectAnswer ? 'border-success-500 text-success-700 bg-success-100' :
                             (isSelectedAnswer && !isCorrectAnswer) ? 'border-danger-500 text-danger-700 bg-danger-100' :
                             'border-slate-300 text-slate-400'
@@ -601,7 +600,7 @@ export default function TestReview() {
 
                   {isExpanded && (
                     <div className="mt-4 ml-14 p-5 bg-primary-50/50 rounded-xl border border-primary-100">
-                      <h5 className="flex items-center gap-2 text-sm font-bold text-primary-800 mb-2">
+                      <h5 className="flex items-center gap-2 text-sm font-semibold text-primary-800 mb-2">
                         <HelpCircle className="w-4 h-4" /> Giải thích:
                       </h5>
                       <p className="text-slate-700 leading-relaxed text-sm">

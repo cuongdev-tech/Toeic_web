@@ -1,10 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
+import { formatVnDate } from '../lib/vn-date';
+import { letterOf, parseOptionsList as parseOptions, stripPrefix } from '../lib/options';
 import {
   BookX,
   CheckCircle2,
   ChevronLeft,
+  Dumbbell,
   GraduationCap,
   Loader2,
   MessageCircle,
@@ -33,39 +36,6 @@ interface Mistake {
 }
 
 type StatusTab = 'unresolved' | 'resolved' | 'all';
-
-function parseOptions(optionsInput: unknown): string[] {
-  const normalize = (value: unknown): string => {
-    if (typeof value === 'string') return value;
-    if (value && typeof value === 'object') {
-      const o = value as Record<string, unknown>;
-      const id = typeof o.id === 'string' ? o.id : '';
-      const text = typeof o.text === 'string' ? o.text : '';
-      if (id && text) return `${id}. ${text.replace(/^[A-D][\.\):\-]\s*/, '')}`;
-      if (text) return text;
-    }
-    return String(value ?? '');
-  };
-  if (Array.isArray(optionsInput)) return optionsInput.map(normalize).filter(Boolean);
-  if (typeof optionsInput === 'string') {
-    try {
-      const parsed = JSON.parse(optionsInput);
-      if (Array.isArray(parsed)) return parsed.map(normalize).filter(Boolean);
-    } catch {
-      return [];
-    }
-  }
-  return [];
-}
-
-function letterOf(optionText: string, idx: number): string {
-  const m = optionText.match(/^\s*\(?([A-D])[\.\):\-]/);
-  return m ? m[1] : String.fromCharCode(65 + idx);
-}
-
-function stripPrefix(optionText: string): string {
-  return optionText.replace(/^\s*\(?[A-D][\.\):\-]\s*/, '');
-}
 
 export default function Mistakes() {
   const navigate = useNavigate();
@@ -139,6 +109,8 @@ export default function Mistakes() {
 
   // Dropdown Part cố định 1-7: suy từ trang đã tải sẽ giấu Part nằm ở trang sau.
   const parts = useMemo(() => [1, 2, 3, 4, 5, 6, 7], []);
+  // Summary BE tính trên toàn sổ (chỉ chịu lọc part/search), KHÔNG theo tab trạng thái.
+  const filtering = part !== 0 || debouncedQuery.trim() !== '';
   const retryList = useMemo(() => mistakes.filter((m) => !m.resolved), [mistakes]);
   const retryScore = retryList.filter((m) => retryAnswers[m.questionId] === m.correctAnswer).length;
 
@@ -161,27 +133,30 @@ export default function Mistakes() {
 
   return (
     <div className="page page-lg space-y-6">
-      <div>
-        <p className="text-sm font-semibold uppercase tracking-wider text-primary-600">Học từ lỗi sai</p>
-        <h1 className="text-3xl font-bold text-slate-900 mt-1 flex items-center gap-2">
-          <BookX className="text-primary-600" /> Sổ tay câu sai
+      <div className="hero hero-rose">
+        <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
+        <div className="relative">
+        <p className="hero-eyebrow">Học từ lỗi sai</p>
+        <h1 className="hero-title">
+          <BookX className="w-6 h-6" /> Câu hay sai
         </h1>
-        <p className="text-slate-500 mt-1">Mọi câu từng làm sai gom về một chỗ. Trả lời đúng ở bài sau, câu đó tự đánh dấu đã vững.</p>
+        <p className="hero-sub">Câu nào làm sai sẽ nằm ở đây. Làm đúng ở đề sau thì tự gạch khỏi sổ.</p>
+        </div>
       </div>
 
       {/* Tổng quan */}
       <section className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="card p-5 border-danger-200" style={{ background: 'var(--color-danger-50)' }}>
-          <p className="text-sm text-slate-500">Cần ôn lại</p>
-          <p className="text-3xl font-extrabold text-danger-600 mt-1">{summary.unresolved}</p>
+          <p className="text-sm text-slate-500">Cần ôn lại{filtering ? ' (đang lọc)' : ''}</p>
+          <p className="text-3xl font-semibold text-danger-600 mt-1">{summary.unresolved}</p>
         </div>
         <div className="card p-5" style={{ background: 'var(--color-success-50)', borderColor: 'var(--color-success-200)' }}>
-          <p className="text-sm text-slate-500">Đã vững</p>
-          <p className="text-3xl font-extrabold mt-1" style={{ color: 'var(--color-success-600)' }}>{summary.resolved}</p>
+          <p className="text-sm text-slate-500">Đã vững{filtering ? ' (đang lọc)' : ''}</p>
+          <p className="text-3xl font-semibold mt-1" style={{ color: 'var(--color-success-600)' }}>{summary.resolved}</p>
         </div>
         <div className="card p-5">
-          <p className="text-sm text-slate-500">Từng sai (tổng)</p>
-          <p className="text-3xl font-extrabold text-slate-900 mt-1">{summary.total}</p>
+          <p className="text-sm text-slate-500">{filtering ? 'Từng sai (đang lọc)' : 'Từng sai (tổng)'}</p>
+          <p className="text-3xl font-semibold text-slate-900 mt-1">{summary.total}</p>
         </div>
       </section>
 
@@ -189,7 +164,7 @@ export default function Mistakes() {
         <section className="space-y-6">
           <div className="card flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <h2 className="font-bold text-slate-900">Ôn nhanh câu chưa vững</h2>
+              <h2 className="font-semibold text-slate-900">Ôn nhanh câu chưa vững</h2>
               <p className="text-sm text-slate-500 mt-1" aria-live="polite">
                 {retryChecked ? `Kết quả: ${retryScore}/${retryList.length} câu đúng` : `Đã trả lời ${Object.keys(retryAnswers).length}/${retryList.length} câu đã tải`}
                 {hasMore ? ` (tổng ${summary.unresolved} câu cần ôn — thoát ra bấm "Xem thêm" để tải hết)` : ''}
@@ -213,7 +188,7 @@ export default function Mistakes() {
           {retryChecked && retryScore === retryList.length && retryList.length > 0 && (
             <div className="card p-5 text-center" style={{ background: 'var(--color-success-50)', borderColor: 'var(--color-success-200)' }}>
               <Sparkles className="w-8 h-8 mx-auto" style={{ color: 'var(--color-success-600)' }} />
-              <p className="font-bold mt-2" style={{ color: 'var(--color-success-700)' }}>Đúng hết! Nộp thêm bài thi để hệ thống ghi nhận đã vững.</p>
+              <p className="font-semibold mt-2" style={{ color: 'var(--color-success-700)' }}>Đúng hết! Nộp thêm bài thi để hệ thống ghi nhận đã vững.</p>
             </div>
           )}
           {retryList.map((m, i) => {
@@ -223,7 +198,7 @@ export default function Mistakes() {
             return (
               <div key={m.questionId} className="card md:p-6">
                 <div className="flex gap-4 mb-4">
-                  <div className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center font-bold text-sm ${showResult ? (ok ? 'bg-success-100 text-success-700' : 'bg-danger-100 text-danger-700') : 'bg-primary-100 text-primary-700'}`}>
+                  <div className={`shrink-0 w-9 h-9 rounded-full flex items-center justify-center font-semibold text-sm ${showResult ? (ok ? 'bg-success-100 text-success-700' : 'bg-danger-100 text-danger-700') : 'bg-primary-100 text-primary-700'}`}>
                     {i + 1}
                   </div>
                   <p className="flex-1 text-slate-900 font-medium">{m.questionText}</p>
@@ -240,7 +215,7 @@ export default function Mistakes() {
                     return (
                       <button key={oi} type="button" disabled={retryChecked} onClick={() => setRetryAnswers((p) => ({ ...p, [m.questionId]: letter }))}
                         className={`w-full flex items-center p-3.5 rounded-xl border-2 text-left text-sm transition-all ${cls} disabled:cursor-default`}>
-                        <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center mr-3 shrink-0 font-bold text-xs border-current">{letter}</span>
+                        <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center mr-3 shrink-0 font-semibold text-xs border-current">{letter}</span>
                         {stripPrefix(opt)}
                       </button>
                     );
@@ -278,6 +253,13 @@ export default function Mistakes() {
             </label>
             <button onClick={() => { setRetryAnswers({}); setRetryChecked(false); setRetryMode(true); }} disabled={retryList.length === 0} className="btn-primary whitespace-nowrap">
               <GraduationCap className="w-4 h-4" /> Ôn nhanh
+            </button>
+            <button
+              onClick={() => navigate(part ? `/practice?part=${part}` : '/practice')}
+              title={part ? `Bốc câu Part ${part} để vá đúng chỗ đang sai` : 'Chọn Part để luyện'}
+              className="btn-secondary whitespace-nowrap"
+            >
+              <Dumbbell className="w-4 h-4" /> {part ? `Luyện Part ${part}` : 'Luyện Part'}
             </button>
           </div>
 
@@ -323,7 +305,7 @@ export default function Mistakes() {
                         </span>
                       )}
                       <span className="text-xs text-slate-400 ml-auto">
-                        {m.lastTestTitle}{m.lastAt ? ` • ${new Date(m.lastAt).toLocaleDateString('vi-VN')}` : ''}
+                        {m.lastTestTitle}{m.lastAt ? ` • ${formatVnDate(m.lastAt)}` : ''}
                       </span>
                     </div>
                     <p className="text-slate-900 font-medium mb-4">{m.questionText}</p>
@@ -336,7 +318,7 @@ export default function Mistakes() {
                           const wasPicked = letter === m.lastSelected && !m.resolved;
                           return (
                             <div key={oi} className={`flex items-center p-3 rounded-xl border-2 text-sm ${isRight ? 'border-success-300 bg-success-50 font-medium' : wasPicked ? 'border-danger-300 bg-danger-50' : 'border-slate-100 text-slate-500'}`}>
-                              <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center mr-3 shrink-0 font-bold text-xs border-current">{letter}</span>
+                              <span className="w-6 h-6 rounded-full border-2 flex items-center justify-center mr-3 shrink-0 font-semibold text-xs border-current">{letter}</span>
                               {stripPrefix(opt)}
                             </div>
                           );

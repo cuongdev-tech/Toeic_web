@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
-import { Plus, ArrowLeft, BookOpen, FileAudio, FileText, Trash2, Pencil, Save, X, Unlink, Eye, BarChart3 } from 'lucide-react';
+import { Plus, ArrowLeft, BookOpen, FileAudio, FileText, Trash2, Pencil, Save, X, Unlink, Eye, BarChart3, ChevronUp, ChevronDown } from 'lucide-react';
 import { AccuracyBadge, DistBar } from '../components/DistBar';
 
 /* Form dùng chung cho Thêm + Sửa câu hỏi (state riêng từng instance — fix bug
@@ -58,6 +58,10 @@ function QuestionForm({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!questionText.trim()) {
+      alert('Nhập nội dung câu hỏi (không để trống).');
+      return;
+    }
     if (options.some((o) => !o.trim())) {
       alert(`Vui lòng nhập đủ ${count} lựa chọn đáp án.`);
       return;
@@ -89,7 +93,7 @@ function QuestionForm({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
         {options.map((opt, oIdx) => (
           <div key={oIdx} className="flex items-center gap-2">
-            <span className="w-7 h-7 shrink-0 rounded-full bg-white border border-slate-300 flex items-center justify-center text-xs font-bold text-slate-600">
+            <span className="w-7 h-7 shrink-0 rounded-full bg-white border border-slate-300 flex items-center justify-center text-xs font-semibold text-slate-600">
               {letters[oIdx]}
             </span>
             <input
@@ -117,7 +121,7 @@ function QuestionForm({
         </select>
         <input
           type="text"
-          placeholder="Tags (cách nhau bởi dấu phẩy)"
+          placeholder="Tags cách nhau bởi dấu phẩy (vd: Grammar, Bị động, So sánh)"
           value={tagsInput}
           onChange={(e) => setTagsInput(e.target.value)}
           className="input flex-1 text-xs min-w-40"
@@ -169,6 +173,7 @@ export default function AdminTestEditor() {
   const [editingGroupId, setEditingGroupId] = useState<string | null>(null);
   const [groupDraft, setGroupDraft] = useState<any>({});
   const [groupError, setGroupError] = useState('');
+  const [movingId, setMovingId] = useState<string | null>(null);
 
   const loadTestData = async () => {
     try {
@@ -195,9 +200,19 @@ export default function AdminTestEditor() {
   const handleAddGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     try {
-      let parsedTranscript = [];
-      if (transcriptInput) {
-        parsedTranscript = JSON.parse(transcriptInput);
+      const trimmed = transcriptInput.trim();
+      let parsedTranscript: unknown[] = [];
+      if (trimmed) {
+        try {
+          parsedTranscript = JSON.parse(trimmed);
+        } catch {
+          alert('Transcript không phải JSON hợp lệ. Kiểm tra dấu ngoặc/phẩy.');
+          return;
+        }
+        if (!Array.isArray(parsedTranscript)) {
+          alert('Transcript phải là một mảng JSON (ví dụ: [{"startTime": 1.2, "text": "..."}]).');
+          return;
+        }
       }
 
       const res = await fetchApi(`/admin/question-groups`, {
@@ -246,6 +261,8 @@ export default function AdminTestEditor() {
   };
 
   // Xóa vĩnh viễn khỏi kho. BE chặn 409 khi đã có lượt thi → hỏi xóa buộc.
+  // Đề chuẩn đã publish thì force cũng vô ích (BE cấm để khỏi vỡ cấu trúc 200 câu)
+  // nên hiện đúng message server và dừng, không retry mù.
   // fetchApi ném ApiError giữ .status nên phân biệt được 409 (fetch thô trước đây 401 cứng vì không tự refresh).
   const handleDeleteQuestion = async (questionId: string) => {
     if (!window.confirm('Xóa vĩnh viễn câu hỏi này khỏi kho? (Câu hỏi sẽ mất khỏi mọi đề)')) return;
@@ -254,9 +271,18 @@ export default function AdminTestEditor() {
       loadTestData();
     } catch (e: any) {
       if (e?.status !== 409) throw e;
-      if (!window.confirm(`${e.message || 'Câu hỏi đã có lượt thi.'}\n\nBạn có chắc muốn XÓA BUỘC? Lịch sử bài thi cũ sẽ bị ảnh hưởng.`)) return;
-      await fetchApi(`/admin/questions/${questionId}?force=true`, { method: 'DELETE' });
-      loadTestData();
+      const msg = e.message || 'Câu hỏi đã có lượt thi.';
+      if (/đề chuẩn/i.test(msg)) {
+        alert(`${msg}\n\nKhông thể xóa buộc. Đưa đề về DRAFT và gỡ câu khỏi đề trước.`);
+        return;
+      }
+      if (!window.confirm(`${msg}\n\nBạn có chắc muốn XÓA BUỘC? Lịch sử bài thi cũ sẽ bị ảnh hưởng.`)) return;
+      try {
+        await fetchApi(`/admin/questions/${questionId}?force=true`, { method: 'DELETE' });
+        loadTestData();
+      } catch (forceErr: any) {
+        alert(forceErr?.message || 'Không xóa buộc được.');
+      }
     }
   };
 
@@ -312,7 +338,14 @@ export default function AdminTestEditor() {
 
   const handleDeleteGroup = async (groupId: string, questionCount: number) => {
     if (!window.confirm(`Xóa nhóm này? ${questionCount} câu hỏi bên trong sẽ giữ lại thành câu rời (không mất).`)) return;
-    await fetchApi(`/admin/question-groups/${groupId}`, { method: 'DELETE' });
+    // BE giữ FK Restrict: nhóm còn câu hỏi phải kèm ?force=true mới xóa được.
+    // Thử thường trước, 409/400 thì retry force (questionCount prop có thể stale).
+    try {
+      await fetchApi(`/admin/question-groups/${groupId}`, { method: 'DELETE' });
+    } catch (e: any) {
+      if (e?.status !== 400 && e?.status !== 409) throw e;
+      await fetchApi(`/admin/question-groups/${groupId}?force=true`, { method: 'DELETE' });
+    }
     loadTestData();
   };
 
@@ -338,6 +371,28 @@ export default function AdminTestEditor() {
     loadTestData();
   };
 
+  const handleMoveQuestion = async (questionId: string, dir: -1 | 1) => {
+    // Đổi chỗ với câu kề trên/dưới trong toàn đề rồi chốt thứ tự mới lên server.
+    const sorted = [...orderedQuestions].sort((a, b) => (a.orderIndex ?? 0) - (b.orderIndex ?? 0));
+    const idx = sorted.findIndex((q) => q.id === questionId);
+    const target = idx + dir;
+    if (idx < 0 || target < 0 || target >= sorted.length) return;
+    const next = [...sorted];
+    [next[idx], next[target]] = [next[target], next[idx]];
+    setMovingId(questionId);
+    try {
+      await fetchApi(`/admin/tests/${testId}/questions/order`, {
+        method: 'PUT',
+        body: JSON.stringify({ questionIds: next.map((q) => q.id) }),
+      });
+      loadTestData();
+    } catch (e: any) {
+      alert(e?.message || 'Không đổi được thứ tự câu hỏi.');
+    } finally {
+      setMovingId(null);
+    }
+  };
+
   if (loading) return <div className="p-10 text-center text-slate-500">Đang tải trình quản trị đề thi...</div>;
 
   const standalone = orderedQuestions.filter((q) => !q.groupId);
@@ -347,6 +402,24 @@ export default function AdminTestEditor() {
       <div className="flex justify-between items-center gap-2">
         <span className="min-w-0"><strong>{label}.</strong> <span className="break-words">{q.questionText}</span> <span className="text-slate-500">(Đáp án: {q.correctAnswer})</span></span>
         <span className="flex shrink-0 gap-1">
+          <button
+            type="button"
+            title="Chuyển câu này lên trước"
+            disabled={movingId !== null}
+            onClick={() => handleMoveQuestion(q.id, -1).catch((e: any) => alert(e.message))}
+            className="p-1.5 text-slate-400 hover:text-primary-600 rounded-lg hover:bg-primary-50 disabled:opacity-40"
+          >
+            <ChevronUp className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            title="Chuyển câu này xuống sau"
+            disabled={movingId !== null}
+            onClick={() => handleMoveQuestion(q.id, 1).catch((e: any) => alert(e.message))}
+            className="p-1.5 text-slate-400 hover:text-primary-600 rounded-lg hover:bg-primary-50 disabled:opacity-40"
+          >
+            <ChevronDown className="w-4 h-4" />
+          </button>
           <button
             type="button"
             title="Gắn từ vựng vào câu hỏi"
@@ -405,9 +478,9 @@ export default function AdminTestEditor() {
         >
           <ArrowLeft className="w-4 h-4" /> Quay lại danh sách quản trị
         </button>
-        <h1 className="text-xl font-bold text-slate-900">Quản trị Đề thi: {test?.title}</h1>
+        <h1 className="text-xl font-semibold text-slate-900">Soạn đề: {test?.title}</h1>
         <button onClick={() => navigate(`/admin/tests/${testId}/preview`)} className="text-sm text-primary-600 font-medium flex items-center gap-1">
-          <Eye className="w-4 h-4" /> Xem preview
+          <Eye className="w-4 h-4" /> Xem trước
         </button>
       </div>
 
@@ -415,7 +488,7 @@ export default function AdminTestEditor() {
       {structure && (
         <section className="card space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-base font-bold text-slate-800">
+            <h2 className="text-base font-semibold text-slate-800">
               Cấu trúc đề {test?.format === 'STANDARD' ? '(chuẩn TOEIC 200 câu)' : '(đề luyện)'}
             </h2>
             <span className={`badge ${structure.compliant ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>
@@ -425,8 +498,8 @@ export default function AdminTestEditor() {
           <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2">
             {(structure.parts || []).map((p: any) => (
               <div key={p.part} className={`rounded-inner border p-2 text-center ${p.ok ? 'border-success-200 bg-success-50' : 'border-slate-200 bg-slate-50'}`}>
-                <p className="text-xs font-bold text-slate-700">Part {p.part}</p>
-                <p className={`text-sm font-extrabold ${p.ok ? 'text-success-700' : 'text-slate-500'}`}>{p.actual}/{p.expected}</p>
+                <p className="text-xs font-semibold text-slate-700">Part {p.part}</p>
+                <p className={`text-sm font-semibold ${p.ok ? 'text-success-700' : 'text-slate-500'}`}>{p.actual}/{p.expected}</p>
               </div>
             ))}
           </div>
@@ -443,13 +516,13 @@ export default function AdminTestEditor() {
 
       {/* BƯỚC 1: TẠO CỤM CÂU HỎI (TỰ ĐỘNG ĐỔI GIAO DIỆN THEO PART) */}
       <form onSubmit={handleAddGroup} className="card space-y-4">
-        <h2 className="text-base font-bold text-slate-800 flex items-center gap-2">
-          <FileAudio className="text-primary-600 w-5 h-5" /> Bước 1: Tạo Cụm Câu Hỏi / Nhóm Mới
+        <h2 className="text-base font-semibold text-slate-800 flex items-center gap-2">
+          <FileAudio className="text-primary-600 w-5 h-5" /> Bước 1: Tạo nhóm câu hỏi mới
         </h2>
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Part số mấy?</label>
+            <label className="text-xs font-semibold text-slate-500  block mb-1">Part số mấy?</label>
             <select
               value={partNumber}
               onChange={(e) => setPartNumber(Number(e.target.value))}
@@ -475,7 +548,7 @@ export default function AdminTestEditor() {
         {/* Audio cho mọi Part Nghe 1-4 (Part 1/2 trước đây không có ô nhập nên đề thiếu tiếng) */}
         {[1, 2, 3, 4].includes(partNumber) && (
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Đường dẫn Audio URL</label>
+            <label className="text-xs font-semibold text-slate-500  block mb-1">Đường dẫn Audio URL</label>
             <input
               type="text"
               placeholder="https://example.com/audio.mp3"
@@ -489,7 +562,7 @@ export default function AdminTestEditor() {
         {/* Hiện ô nhập Image nếu là Part 1 (mô tả tranh) */}
         {partNumber === 1 && (
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Đường dẫn Image URL (Part 1)</label>
+            <label className="text-xs font-semibold text-slate-500  block mb-1">Đường dẫn Image URL (Part 1)</label>
             <input
               type="text"
               placeholder="https://example.com/image.jpg"
@@ -503,7 +576,7 @@ export default function AdminTestEditor() {
         {/* Hiện ô nhập đoạn văn (Passage) nếu là Part 6 hoặc 7 */}
         {[6, 7].includes(partNumber) && (
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Đoạn văn bản / Passage Text (Cho Part 6 & 7)</label>
+            <label className="text-xs font-semibold text-slate-500  block mb-1">Đoạn văn bản / Passage Text (Cho Part 6 & 7)</label>
             <textarea
               rows={4}
               placeholder="Nhập nội dung đoạn văn đọc hiểu..."
@@ -517,7 +590,7 @@ export default function AdminTestEditor() {
         {/* Transcript JSON cho Part 3, 4 */}
         {[3, 4].includes(partNumber) && (
           <div>
-            <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Transcript JSON (Đồng bộ âm thanh)</label>
+            <label className="text-xs font-semibold text-slate-500  block mb-1">Transcript JSON (Đồng bộ âm thanh)</label>
             <textarea
               rows={2}
               placeholder='[{"startTime": 1.2, "endTime": 3.5, "text": "Hello"}]'
@@ -539,7 +612,7 @@ export default function AdminTestEditor() {
       {/* CÂU RỜI: câu thuộc đề nhưng không nằm trong group nào */}
       {standalone.length > 0 && (
         <div className="card space-y-3">
-          <h2 className="text-base font-bold text-slate-800">
+          <h2 className="text-base font-semibold text-slate-800">
             Câu rời không thuộc nhóm ({standalone.length})
           </h2>
           <p className="text-xs text-slate-500">Thường là Part 1/2/5 tạo nhanh từ trang Quản trị đề thi.</p>
@@ -549,17 +622,17 @@ export default function AdminTestEditor() {
 
       {/* DANH SÁCH NHÓM & BƯỚC 2: THÊM CÂU HỎI CON */}
       <div className="space-y-6">
-        <h2 className="text-lg font-bold text-slate-900">Danh Sách Nhóm Câu Hỏi & Thêm Câu Hỏi Con</h2>
+        <h2 className="text-lg font-semibold text-slate-900">Nhóm câu hỏi trong đề</h2>
 
         {groups.map((group, gIdx) => (
           <div key={group.id} className="card space-y-4">
             <div className="flex justify-between items-center border-b border-slate-100 pb-3 gap-2">
-              <span className="text-xs font-bold bg-primary-50 text-primary-600 px-3 py-1 rounded-full">
+              <span className="text-xs font-semibold bg-primary-50 text-primary-600 px-3 py-1 rounded-full">
                 Nhóm {gIdx + 1} - Part {group.partNumber}{group.title ? ` — ${group.title}` : ''}
               </span>
               <div className="flex items-center gap-1">
-                {group.audioUrl && <span className="badge bg-info-50 text-info-600">Có Audio</span>}
-                {group.passageText && <span className="bg-success-50 text-success-600 px-2 py-0.5 rounded text-xs">Có Passage</span>}
+                {group.audioUrl && <span className="badge bg-info-50 text-info-600">Có audio</span>}
+                {group.passageText && <span className="bg-success-50 text-success-600 px-2 py-0.5 rounded text-xs">Có đoạn đọc</span>}
                 <button
                   type="button"
                   title="Sửa nhóm (media, passage, transcript)"
@@ -583,30 +656,30 @@ export default function AdminTestEditor() {
               <div className="p-4 bg-slate-50 rounded-xl border border-slate-200 space-y-3">
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div>
-                    <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Tên nội bộ</label>
+                    <label className="text-xs font-semibold text-slate-500  block mb-1">Tên nội bộ</label>
                     <input value={groupDraft.title || ''} onChange={(e) => setGroupDraft({ ...groupDraft, title: e.target.value })} className="input text-sm" placeholder="VD: Hội thoại tại nhà ga" />
                   </div>
                   <div>
-                    <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Part</label>
+                    <label className="text-xs font-semibold text-slate-500  block mb-1">Part</label>
                     <select value={groupDraft.partNumber} onChange={(e) => setGroupDraft({ ...groupDraft, partNumber: Number(e.target.value) })} className="input text-sm">
                       {[1, 2, 3, 4, 5, 6, 7].map((p) => <option key={p} value={p}>Part {p}</option>)}
                     </select>
                   </div>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Audio URL</label>
+                  <label className="text-xs font-semibold text-slate-500  block mb-1">Audio URL</label>
                   <input value={groupDraft.audioUrl || ''} onChange={(e) => setGroupDraft({ ...groupDraft, audioUrl: e.target.value })} className="input text-sm font-mono" placeholder="https://..." />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Image URL</label>
+                  <label className="text-xs font-semibold text-slate-500  block mb-1">Image URL</label>
                   <input value={groupDraft.imageUrl || ''} onChange={(e) => setGroupDraft({ ...groupDraft, imageUrl: e.target.value })} className="input text-sm font-mono" placeholder="https://..." />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Passage (Part 6/7)</label>
+                  <label className="text-xs font-semibold text-slate-500  block mb-1">Passage (Part 6/7)</label>
                   <textarea rows={3} value={groupDraft.passageText || ''} onChange={(e) => setGroupDraft({ ...groupDraft, passageText: e.target.value })} className="input text-sm font-reading" />
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-500 uppercase block mb-1">Transcript JSON (mảng)</label>
+                  <label className="text-xs font-semibold text-slate-500  block mb-1">Transcript JSON (mảng)</label>
                   <textarea
                     rows={4}
                     value={groupDraft.transcriptText || ''}
@@ -646,13 +719,13 @@ export default function AdminTestEditor() {
 
             {/* Danh sách câu hỏi đã có trong nhóm */}
             <div className="space-y-2">
-              <h4 className="text-xs font-bold text-slate-500 uppercase">Các câu hỏi thuộc nhóm này ({group.questions?.length || 0}):</h4>
+              <h4 className="text-xs font-semibold text-slate-500">Câu hỏi trong nhóm ({group.questions?.length || 0})</h4>
               {(group.questions || []).map((q: any, qIdx: number) => renderQuestionRow(q, String(qIdx + 1)))}
             </div>
 
             {/* Form thêm câu hỏi con vào nhóm (state riêng từng group) */}
             <div>
-              <h4 className="text-xs font-bold text-primary-700 uppercase mb-2">Bước 2: Thêm câu hỏi vào nhóm này</h4>
+              <h4 className="text-xs font-semibold text-primary-700 mb-2">Thêm câu hỏi vào nhóm này</h4>
               <QuestionForm
                 key={`add-${group.id}-${group.partNumber === 2 ? 3 : 4}`}
                 submitLabel="Thêm câu hỏi"
@@ -722,7 +795,7 @@ function WordAttachPanel({ questionId, links, onChanged }: { questionId: string;
         {(links || []).map((l: any) => (
           <span key={l.word?.id || l.wordId} className="badge bg-primary-50 text-primary-700" title={l.word?.meaning}>
             {l.word?.word || l.wordId}
-            <button type="button" onClick={() => detach(l.word?.id || l.wordId)} className="ml-1 hover:text-danger-600 font-bold" title="Gỡ từ">×</button>
+            <button type="button" onClick={() => detach(l.word?.id || l.wordId)} className="ml-1 hover:text-danger-600 font-semibold" title="Gỡ từ">×</button>
           </span>
         ))}
       </div>
@@ -765,7 +838,7 @@ function QuestionStatsSection({ testId }: { testId: string }) {
   return (
     <section className="card space-y-4">
       <div className="flex items-center justify-between gap-3">
-        <h2 className="text-lg font-bold text-slate-900 flex items-center gap-2">
+        <h2 className="text-lg font-semibold text-slate-900 flex items-center gap-2">
           <BarChart3 className="w-5 h-5 text-primary-600" /> Phân tích độ khó câu hỏi
         </h2>
         <span className="badge bg-primary-50 text-primary-700">{stats.submittedCount || 0} lượt nộp</span>
@@ -776,7 +849,7 @@ function QuestionStatsSection({ testId }: { testId: string }) {
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-sm">
             <div className="bg-slate-50 rounded-inner p-3">
               <p className="text-xs text-slate-500">Độ chính xác trung bình</p>
-              <p className="text-xl font-bold text-slate-900">{summary.avgAccuracy}%</p>
+              <p className="text-xl font-semibold text-slate-900">{typeof summary.avgAccuracy === 'number' ? `${summary.avgAccuracy}%` : '—'}</p>
             </div>
             <div className="bg-danger-50 rounded-inner p-3">
               <p className="text-xs text-danger-600 font-semibold">Khó nhất</p>
@@ -795,7 +868,7 @@ function QuestionStatsSection({ testId }: { testId: string }) {
           <div className="overflow-x-auto -mx-6 px-6">
             <table className="w-full text-sm min-w-[640px]">
               <thead>
-                <tr className="text-left text-xs uppercase tracking-wider text-slate-400 border-b border-slate-100">
+                <tr className="text-left text-xs text-slate-500 border-b border-slate-100">
                   <th className="py-2 pr-3 font-semibold w-10">#</th>
                   <th className="py-2 pr-3 font-semibold">Câu hỏi</th>
                   <th className="py-2 pr-3 font-semibold whitespace-nowrap">Độ đúng</th>

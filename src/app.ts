@@ -46,7 +46,13 @@ app.use(
 );
 app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: true, limit: '1mb' }));
-app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads'), { dotfiles: 'deny', index: false, maxAge: '7d' }));
+app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads'), {
+  dotfiles: 'deny',
+  index: false,
+  maxAge: '7d',
+  // Chặn MIME-sniffing: file .png chứa HTML cũng chỉ serve đúng image/png, không render.
+  setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
+}));
 
 app.get('/api/health', async (_req: Request, res: Response) => {
   try {

@@ -36,7 +36,25 @@ export function deleteFromCloudinary(publicId: string, resourceType: 'image' | '
   return cloudinary.uploader.destroy(publicId, { resource_type: resourceType, invalidate: true });
 }
 
+/**
+ * Public-id từ URL Cloudinary để destroy file cũ.
+ * URL có thể kèm transformation (VD /upload/w_300/v123/folder/x.jpg):
+ * public-id là đoạn SAU /v<digits>/, không phải sau /upload/.
+ */
 export function cloudinaryPublicIdFromUrl(url: string) {
-  const match = url.match(/\/upload\/(?:v\d+\/)?(.+)$/);
-  return match?.[1]?.replace(/\.[^/.]+$/, '') || null;
+  const marker = '/upload/';
+  const idx = url.indexOf(marker);
+  if (idx < 0) return null;
+  let rest = url.slice(idx + marker.length);
+  const version = rest.match(/v\d+\//);
+  if (version?.index !== undefined) {
+    rest = rest.slice(version.index + version[0].length);
+  } else {
+    // Không có version: đoạn đầu có thể là transformation (w_300 / c_fill,w_100) thì bỏ.
+    const parts = rest.split('/');
+    if (parts.length > 1 && /[,_]/.test(parts[0])) parts.shift();
+    rest = parts.join('/');
+  }
+  const noExt = rest.replace(/\.[^/.]+$/, '');
+  return noExt || null;
 }

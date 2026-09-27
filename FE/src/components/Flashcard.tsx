@@ -78,9 +78,9 @@ export default function Flashcard({
       >
         <div className="flashcard-inner min-h-[300px] sm:min-h-[340px]">
           {/* Mặt trước: từ vựng */}
-          <div className="flashcard-face flashcard-front card items-center justify-center text-center gap-3">
-            <p className="section-label">Từ vựng</p>
-            <h2 className="text-4xl sm:text-5xl font-extrabold text-slate-900 break-words leading-tight">
+          <div className="flashcard-face flashcard-front card card-lavender items-center justify-center text-center gap-3 !border-violet-200">
+            <p className="badge bg-violet-600 text-white w-fit">Từ mới</p>
+            <h2 className="text-4xl sm:text-5xl font-semibold text-slate-900 break-words leading-tight">
               {card.word}
             </h2>
             {onPronounce && (
@@ -100,9 +100,9 @@ export default function Flashcard({
           </div>
 
           {/* Mặt sau: nghĩa */}
-          <div className="flashcard-face flashcard-back card items-center justify-center text-center gap-3">
-            <p className="section-label">Ý nghĩa</p>
-            <h2 className="text-3xl sm:text-4xl font-bold break-words leading-snug" style={{ color: 'var(--color-primary-700)' }}>
+          <div className="flashcard-face flashcard-back card card-peach items-center justify-center text-center gap-3 !border-orange-200">
+            <p className="badge bg-orange-500 text-white w-fit">Nghĩa là</p>
+            <h2 className="text-3xl sm:text-4xl font-semibold break-words leading-snug" style={{ color: 'var(--color-primary-700)' }}>
               {card.meaning}
             </h2>
             <p className="text-sm text-slate-400">{card.word}</p>

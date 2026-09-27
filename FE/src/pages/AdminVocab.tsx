@@ -75,6 +75,12 @@ export default function AdminVocab() {
     else setWords([]);
   }, [selectedId]);
 
+  const selectTopic = (id: string) => {
+    // Đổi chủ đề thì hủy form sửa từ đang dở để không PUT nhầm sang topic mới.
+    resetWordForm();
+    setSelectedId(id);
+  };
+
   const resetTopicForm = () => {
     setTitle('');
     setDescription('');
@@ -83,17 +89,22 @@ export default function AdminVocab() {
 
   const submitTopic = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      alert('Nhập tên chủ đề (không để trống).');
+      return;
+    }
     setSavingTopic(true);
     try {
       if (editingTopicId) {
         await fetchApi(`/admin/vocab-topics/${editingTopicId}`, {
           method: 'PUT',
-          body: JSON.stringify({ title, description }),
+          body: JSON.stringify({ title: trimmedTitle, description: description.trim() }),
         });
       } else {
         const res = await fetchApi('/admin/vocab-topics', {
           method: 'POST',
-          body: JSON.stringify({ title, description }),
+          body: JSON.stringify({ title: trimmedTitle, description: description.trim() }),
         });
         setSelectedId(res.data?.topic?.id ?? null);
       }
@@ -128,21 +139,30 @@ export default function AdminVocab() {
   const submitWord = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedId) return;
+    const trimmedWord = word.trim();
+    const trimmedMeaning = meaning.trim();
+    if (!trimmedWord || !trimmedMeaning) {
+      alert('Nhập đủ từ và nghĩa (không để trống).');
+      return;
+    }
+    // Giữ id topic lúc submit để đổi topic giữa chừng không ghi nhầm chỗ.
+    const topicAtSubmit = selectedId;
+    const editingAtSubmit = editingWordId;
     setSavingWord(true);
     try {
-      if (editingWordId) {
-        await fetchApi(`/admin/vocab-topics/words/${editingWordId}`, {
+      if (editingAtSubmit) {
+        await fetchApi(`/admin/vocab-topics/words/${editingAtSubmit}`, {
           method: 'PUT',
-          body: JSON.stringify({ word, meaning, example }),
+          body: JSON.stringify({ word: trimmedWord, meaning: trimmedMeaning, example: example.trim() }),
         });
       } else {
-        await fetchApi(`/admin/vocab-topics/${selectedId}/words`, {
+        await fetchApi(`/admin/vocab-topics/${topicAtSubmit}/words`, {
           method: 'POST',
-          body: JSON.stringify({ word, meaning, example }),
+          body: JSON.stringify({ word: trimmedWord, meaning: trimmedMeaning, example: example.trim() }),
         });
       }
       resetWordForm();
-      await Promise.all([loadWords(selectedId), loadTopics()]);
+      await Promise.all([loadWords(topicAtSubmit), loadTopics()]);
     } catch (err: any) {
       alert(err.message || 'Không thể lưu từ.');
     } finally {
@@ -166,21 +186,25 @@ export default function AdminVocab() {
 
   return (
     <div className="page page-lg space-y-6">
-      <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-        <button onClick={() => navigate('/admin')} className="flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-primary-600">
-          <ArrowLeft className="w-4 h-4" /> Quản lý đề thi
+      <div className="hero hero-dark !py-6">
+        <div className="relative flex items-center justify-between gap-3 flex-wrap">
+        <div className="flex items-center gap-3">
+        <button onClick={() => navigate('/admin')} className="flex items-center gap-2 text-sm text-slate-300/80 hover:text-white">
+          <ArrowLeft className="w-4 h-4" /> Về đề thi
         </button>
-        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
-          <BookOpen className="text-primary-600" /> Kho từ vựng theo chủ đề
+        <h1 className="hero-title !text-xl">
+          <BookOpen className="w-5 h-5 text-amber-200/90" /> Từ vựng theo chủ đề
         </h1>
-        <span className="badge bg-primary-50 text-primary-700">{topics.length} chủ đề</span>
+        </div>
+        <span className="badge bg-white/10 text-amber-100/90 border border-white/15 font-medium">{topics.length} chủ đề</span>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
         {/* Cột trái: danh sách + form chủ đề */}
         <div className="space-y-4">
           <form onSubmit={submitTopic} className="card space-y-3">
-            <h2 className="font-bold text-slate-900">{editingTopicId ? 'Sửa chủ đề' : 'Chủ đề mới'}</h2>
+            <h2 className="font-semibold text-slate-900">{editingTopicId ? 'Sửa chủ đề' : 'Chủ đề mới'}</h2>
             <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="VD: Văn phòng & Công việc" required className="input" />
             <textarea value={description} onChange={(e) => setDescription(e.target.value)} placeholder="Mô tả ngắn" rows={2} className="input" />
             <div className="flex gap-2">
@@ -200,7 +224,7 @@ export default function AdminVocab() {
               <div
                 key={t.id}
                 className={`rounded-inner p-3 flex items-center gap-2 cursor-pointer transition-colors ${selectedId === t.id ? 'bg-primary-50 border border-primary-200' : 'hover:bg-slate-50 border border-transparent'}`}
-                onClick={() => setSelectedId(t.id)}
+                onClick={() => selectTopic(t.id)}
               >
                 <div className="flex-1 min-w-0">
                   <p className="font-semibold text-slate-900 truncate">{t.title}</p>
@@ -233,7 +257,7 @@ export default function AdminVocab() {
             <p className="text-sm text-slate-500 p-6 text-center">Chọn một chủ đề bên trái để quản lý từ.</p>
           ) : (
             <>
-              <h2 className="font-bold text-slate-900">Từ trong “{selected.title}” ({words.length})</h2>
+              <h2 className="font-semibold text-slate-900">Từ trong “{selected.title}” ({words.length})</h2>
               <form onSubmit={submitWord} className="p-4 bg-primary-50/30 rounded-xl border border-primary-100 grid grid-cols-1 sm:grid-cols-2 gap-2">
                 <input value={word} onChange={(e) => setWord(e.target.value)} placeholder="Từ (VD: deadline)" required className="input text-sm" />
                 <input value={meaning} onChange={(e) => setMeaning(e.target.value)} placeholder="Nghĩa (VD: hạn chót)" required className="input text-sm" />
@@ -257,7 +281,7 @@ export default function AdminVocab() {
                   {words.map((w) => (
                     <div key={w.id} className="py-3 flex items-center gap-3">
                       <div className="flex-1 min-w-0">
-                        <p className="font-bold text-slate-900">{w.word} <span className="font-normal text-slate-600">— {w.meaning}</span></p>
+                        <p className="font-semibold text-slate-900">{w.word} <span className="font-normal text-slate-600">— {w.meaning}</span></p>
                         {w.example && <p className="text-xs text-slate-400 italic mt-0.5">“{w.example}”</p>}
                       </div>
                       <button

@@ -47,6 +47,7 @@ model User {
   isActive     Boolean       @default(true)
   mustChangePassword Boolean @default(false) // Admin reset -> bắt đổi ở lần đăng nhập sau
   targetScore  Int           @default(700) // Mục tiêu TOEIC của học viên (10-990), đồng bộ đa thiết bị
+  examDate     DateTime?     // Ngày thi dự kiến (giờ VN 00:00) để vẽ lộ trình ôn mỗi ngày, null = chưa đặt
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @updatedAt
 
@@ -56,6 +57,7 @@ model User {
   auditLogs    AuditLog[]
   passwordResetTokens PasswordResetToken[]
   refreshTokens RefreshToken[]
+  practiceSessions PracticeSession[]
   @@index([createdAt])
   @@map("users")
 }
@@ -332,4 +334,24 @@ model QuestionWord {
   @@index([questionId])
   @@index([wordId])
   @@map("question_words")
+}
+
+/// 11. PHIÊN LUYỆN NHẸ (Practice/Listening/Quiz/Match): ghi nhận hoạt động luyện
+/// để mở rộng streak (nộp bài HOẶC luyện đủ 1 phiên giữ streak) + nuôi accuracy Part
+/// cho analytics (trọng số thấp hơn đề thi thật). Ghi fire-and-forget từ màn result.
+model PracticeSession {
+  id         String   @id @default(uuid())
+  userId     String
+  kind       String   // PRACTICE | LISTENING | QUIZ | MATCH (validate ở controller)
+  partNumber Int?     // Part luyện (null với QUIZ/MATCH trộn nhiều Part)
+  total      Int      // Số câu/cặp trong phiên
+  correct    Int      // Số đúng
+  seconds    Int      @default(0) // Thời gian làm (giây)
+
+  createdAt  DateTime @default(now())
+
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("practice_sessions")
 }

@@ -12,7 +12,17 @@ function sweepExpired(now: number): void {
   for (const [key, bucket] of buckets) {
     if (bucket.resetAt <= now) buckets.delete(key);
   }
+  // Vẫn quá tải sau sweep (key rác như email random): trục xuất cũ nhất (Map giữ thứ tự
+  // insert) để RAM không phình vô hạn, mỗi request không O(n) mãi.
+  while (buckets.size > MAX_BUCKETS) {
+    const oldest = buckets.keys().next();
+    if (oldest.done) break;
+    buckets.delete(oldest.value);
+  }
 }
+
+// Dọn bucket hết hạn định kỳ để không đợi đến khi vượt 5000 mới sweep.
+setInterval(() => sweepExpired(Date.now()), 5 * 60 * 1000).unref?.();
 
 interface LimitOptions {
   windowMs: number;
@@ -56,8 +66,12 @@ export function createRateLimit(options: LimitOptions) {
 }
 
 /** Xóa bucket của limiter IP+path khi thao tác thành công (user hợp lệ không bị khóa oan). */
-export function clearRateLimit(req: Request): void {
-  buckets.delete(`${clientKey(req)}:${req.path}`);
+export function clearRateLimit(req: Request, options?: { keepIp?: boolean }): void {
+  // keepIp (dùng ở login): giữ counter IP để xen kẽ "login đúng 1 lần" không reset được
+  // quá trình brute-force; bucket email của chính email vừa thành công vẫn được xóa.
+  if (!options?.keepIp) {
+    buckets.delete(`${clientKey(req)}:${req.path}`);
+  }
   // Xóa kèm bucket per-email của chính email vừa đăng nhập thành công (không đụng bucket email khác).
   const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
   if (email) buckets.delete(`login-email:${email}`);
@@ -131,4 +145,23 @@ export const practiceRateLimit = createRateLimit({
   max: 30,
   keyOf: (req: Request) => `practice:${req.user?.id || clientKey(req)}`,
   message: 'Bạn luyện quá nhanh. Nghỉ một chút rồi tiếp tục nhé.',
+});
+
+// Chấm luyện tập: mỗi đáp án 1 request (không còn đáp án bulk trong GET).
+// 300/15 phút đủ cho nhiều bộ 20 câu; cào kho qua endpoint này chậm gấp ~20 lần
+// vì phải biết questionId trước (lấy từ GET đã bị limit) rồi chấm từng câu.
+export const practiceGradeLimit = createRateLimit({
+  windowMs: MIN15,
+  max: 300,
+  keyOf: (req: Request) => `practice-grade:${req.user?.id || clientKey(req)}`,
+  message: 'Bạn chấm quá nhanh. Nghỉ một chút rồi tiếp tục nhé.',
+});
+
+// Ghi phiên luyện (cộng streak + XP): không limit là farm được XP/streak bằng spam.
+// 120/15 phút/user dư cho cả Quiz/Match/Nối từ (mỗi màn result ghi đúng 1 lần).
+export const practiceSessionLimit = createRateLimit({
+  windowMs: MIN15,
+  max: 120,
+  keyOf: (req: Request) => `practice-session:${req.user?.id || clientKey(req)}`,
+  message: 'Bạn ghi nhận quá nhanh. Nghỉ một chút rồi tiếp tục nhé.',
 });

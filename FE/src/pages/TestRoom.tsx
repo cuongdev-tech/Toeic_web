@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { API_BASE_URL, fetchApi, getAccessToken } from '../lib/api';
+import { parseOptionsStrict } from '../lib/options';
 import { 
   Clock, 
   AlertTriangle, 
@@ -10,7 +11,9 @@ import {
   ChevronLeft,
   X,
   Loader2,
-  FileText
+  FileText,
+  Maximize,
+  Minimize
 } from 'lucide-react';
 
 interface QuestionGroup {
@@ -59,6 +62,34 @@ export default function TestRoom() {
   // Modal states
   const [showSubmitModal, setShowSubmitModal] = useState(false);
   const [showCheatModal, setShowCheatModal] = useState(false);
+
+  // #16 Chế độ tập trung: toàn màn hình + ẩn bớt UI (nút thoát, tiêu đề, bảng đáp án).
+  const [focusMode, setFocusMode] = useState(false);
+  const roomRef = useRef<HTMLDivElement>(null);
+
+  const toggleFocus = () => {
+    if (!focusMode) {
+      setFocusMode(true);
+      try {
+        const el = roomRef.current;
+        if (el && el.requestFullscreen) void el.requestFullscreen().catch(() => undefined);
+      } catch { /* không fullscreen được vẫn ẩn bớt UI */ }
+    } else {
+      setFocusMode(false);
+      try {
+        if (document.fullscreenElement && document.exitFullscreen) void document.exitFullscreen().catch(() => undefined);
+      } catch { /* bỏ qua */ }
+    }
+  };
+
+  // Thoát fullscreen bằng Esc/phím hệ thống thì đồng bộ state (không kẹt UI ẩn).
+  useEffect(() => {
+    const onFsChange = () => {
+      if (!document.fullscreenElement) setFocusMode(false);
+    };
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
 
   // --- REFS (Dành cho Background Sync & Timer không gây re-render) ---
   const answersRef = useRef<AnswerState[]>([]);
@@ -188,7 +219,7 @@ export default function TestRoom() {
 
     try {
       // Sync cuối (không gửi timeRemaining: server tự tính từ deadlineAt).
-      // Sync có thể 409 hết giờ -> vẫn nộp tiếp trong ân hạn 120s của server.
+      // Sync có thể 409 hết giờ -> vẫn nộp tiếp trong ân hạn 30s của server.
       try {
         await fetchApi(`/tests/attempts/${attemptId}/sync`, {
           method: 'PATCH',
@@ -202,6 +233,9 @@ export default function TestRoom() {
       }
       const res = await fetchApi(`/tests/attempts/${attemptId}/submit`, {
         method: 'POST',
+        // Nộp đề 200 câu + transaction chấm có thể quá 15s mặc định → nới riêng 60s.
+        // BE idempotent (nộp 2 lần trả alreadySubmitted) nên timeout rồi bấm lại vẫn an toàn.
+        timeoutMs: 60000,
         body: JSON.stringify({
           answers: answersRef.current,
           // Gửi cả 2 key để khớp sync (cheatWarningCount) lẫn submit (cheatCount) của BE.
@@ -331,6 +365,12 @@ export default function TestRoom() {
 
   // --- HANDLERS ---
   const handleSelectAnswer = useCallback((questionId: string, option: string) => {
+    // Phòng thủ sâu: Part Nghe đã chốt giờ thì bỏ qua chọn mới ngay ở client
+    // (kể cả khi radio bị bật lại bằng devtools) để UI không hiện đáp án mà server sẽ loại.
+    if (listeningLocked) {
+      const target = questions.find((q) => q.id === questionId);
+      if (target && target.partNumber >= 1 && target.partNumber <= 4) return;
+    }
     setAnswers(prev => {
       const existing = prev.find(a => a.questionId === questionId);
       if (existing) {
@@ -338,7 +378,7 @@ export default function TestRoom() {
       }
       return [...prev, { questionId, selectedOption: option }];
     });
-  }, []);
+  }, [listeningLocked, questions]);
 
   const saveQuestionAsVocabulary = async (question: Question) => {
     if (savedQuestionIds.includes(question.id)) return;
@@ -349,8 +389,11 @@ export default function TestRoom() {
     try {
       await fetchApi('/vocab', { method: 'POST', body: JSON.stringify({ word, meaning }) });
     } catch {
-      const pending = JSON.parse(localStorage.getItem('toeic-pending-vocab') || '[]');
-      localStorage.setItem('toeic-pending-vocab', JSON.stringify([...pending, { word, meaning }]));
+      // Offline: xếp hàng đồng bộ lại khi vào trang Vocab (cùng key).
+      try {
+        const pending = JSON.parse(localStorage.getItem('toeic-pending-vocab') || '[]');
+        localStorage.setItem('toeic-pending-vocab', JSON.stringify([...pending, { word, meaning }]));
+      } catch { /* localStorage hỏng/đầy: bỏ qua, vẫn đánh dấu đã lưu */ }
     }
     setSavedQuestionIds((current) => [...current, question.id]);
   };
@@ -381,36 +424,8 @@ export default function TestRoom() {
     });
   };
 
-  const parseOptions = (optionsInput: unknown): string[] | null => {
-    const normalize = (value: unknown): string => {
-      if (typeof value === 'string') return value;
-      if (value && typeof value === 'object') {
-        const obj = value as Record<string, unknown>;
-        const id = typeof obj.id === 'string' ? obj.id : '';
-        const text = typeof obj.text === 'string' ? obj.text : (typeof obj.label === 'string' ? obj.label : '');
-        if (id && text) return `${id}. ${text.replace(/^[A-D][\.\):\-]\s*/, '')}`;
-        if (text) return text;
-      }
-      return String(value ?? '');
-    };
-    // Trả null khi dữ liệu hỏng để UI báo rõ thay vì render câu không đáp án (mất đáp án im lặng).
-    if (Array.isArray(optionsInput)) {
-      const list = optionsInput.map(normalize).filter(Boolean);
-      return list.length ? list : null;
-    }
-    if (typeof optionsInput === 'string') {
-      try {
-        const parsed = JSON.parse(optionsInput);
-        if (Array.isArray(parsed)) {
-          const list = parsed.map(normalize).filter(Boolean);
-          return list.length ? list : null;
-        }
-      } catch {
-        return null;
-      }
-    }
-    return null;
-  };
+  // parseOptions strict dùng chung từ lib/options (trả null khi hỏng để báo rõ).
+  const parseOptions = parseOptionsStrict;
 
   if (loading) {
     return (
@@ -422,40 +437,57 @@ export default function TestRoom() {
   }
 
   return (
-    <div className="min-h-screen bg-background flex flex-col font-sans">
+    <div ref={roomRef} className="min-h-screen flex flex-col font-sans">
       {/* --- HEADER --- */}
-      <header className="bg-white border-b border-slate-200 sticky top-0 z-40 shadow-sm">
+      <header className="bg-[#fffaf3]/95 border-b border-orange-100 sticky top-0 z-40 shadow-sm backdrop-blur">
         <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <button 
-              onClick={() => {
-                if(window.confirm('Bạn có chắc muốn thoát? Bài làm đã được tự động lưu và có thể tiếp tục trong thời gian thi còn lại.')) {
-                  navigate('/tests');
-                }
-              }}
-              className="text-slate-500 hover:text-slate-900 transition-colors"
-            >
-              <ChevronLeft className="w-6 h-6" />
-            </button>
-            <h1 className="font-bold text-lg text-slate-900 hidden sm:block">
-              {testInfo?.title || 'TOEIC Mock Test'}
-            </h1>
+          <div className="flex items-center gap-3">
+            {!focusMode ? (
+              <>
+                <button 
+                  onClick={() => {
+                    if(window.confirm('Thoát giờ? Bài làm đã tự lưu, còn giờ thì vô làm tiếp được.')) {
+                      navigate('/tests');
+                    }
+                  }}
+                  className="text-slate-500 hover:text-slate-900 transition-colors"
+                >
+                  <ChevronLeft className="w-6 h-6" />
+                </button>
+                <span className="badge bg-gradient-to-r from-indigo-600 to-violet-600 text-white">Đang thi</span>
+                <h1 className="font-semibold text-lg text-slate-900 hidden sm:block">
+                  {testInfo?.title || 'Đề thi thử'}
+                </h1>
+              </>
+            ) : (
+              <span className="badge text-white text-xs" style={{ background: 'var(--color-primary-600)' }}>
+                Đang ở chế độ tập trung
+              </span>
+            )}
           </div>
           
           <div className="flex items-center gap-3 sm:gap-6">
             {testFormat === 'STANDARD' && (
               <div
                 title={listeningLocked ? 'Đã hết 45 phút phần Nghe — đáp án Part 1-4 đã chốt' : 'Phần Nghe (Part 1-4) còn lại — hết giờ sẽ chốt đáp án Nghe, vẫn làm tiếp phần Đọc'}
-                className={`flex items-center gap-2 font-mono text-base sm:text-xl font-bold px-3 sm:px-4 py-1.5 rounded-lg ${listeningLocked || (listeningLeft !== null && listeningLeft < 300) ? 'bg-danger-50 text-danger-600' : 'bg-info-50 text-info-600'}`}
+                className={`flex items-center gap-2 font-mono text-base sm:text-xl font-semibold px-3 sm:px-4 py-1.5 rounded-lg ${listeningLocked || (listeningLeft !== null && listeningLeft < 300) ? 'bg-danger-50 text-danger-600' : 'bg-info-50 text-info-600'}`}
               >
                 <Volume2 className="w-5 h-5" />
                 {listeningLocked ? 'Nghe: hết giờ' : `Nghe ${formatTime(listeningLeft ?? 45 * 60)}`}
               </div>
             )}
-            <div title="Giờ thi do server quản lý — chỉnh đồng hồ máy không kéo dài được giờ làm bài" className={`flex items-center gap-2 font-mono text-xl font-bold px-4 py-1.5 rounded-lg ${timeLeft < 300 ? 'bg-danger-50 text-danger-600' : 'bg-slate-100 text-slate-700'}`}>
+            <div title="Giờ thi do server quản lý — chỉnh đồng hồ máy không kéo dài được giờ làm bài" className={`flex items-center gap-2 font-mono text-xl font-semibold px-4 py-1.5 rounded-lg ${timeLeft < 300 ? 'bg-danger-50 text-danger-600' : 'bg-slate-100 text-slate-700'}`}>
               <Clock className="w-5 h-5" />
               {formatTime(timeLeft)}
             </div>
+
+            <button
+              onClick={toggleFocus}
+              title={focusMode ? 'Thoát chế độ tập trung' : 'Thi tập trung (toàn màn hình, ẩn bớt giao diện)'}
+              className="p-2 text-slate-500 hover:text-primary-600 transition-colors rounded-lg hover:bg-primary-50"
+            >
+              {focusMode ? <Minimize className="w-5 h-5" /> : <Maximize className="w-5 h-5" />}
+            </button>
             
             <button 
               onClick={() => setShowSubmitModal(true)}
@@ -492,8 +524,8 @@ export default function TestRoom() {
                 {/* Khu vực Nhóm Câu hỏi (Audio / Đoạn văn) */}
                 {hasMedia && (
                   <div className="card sticky top-20 z-30">
-                    <h4 className="text-sm font-bold text-primary-600 mb-4 flex items-center gap-2 uppercase tracking-wider">
-                      <FileText className="w-4 h-4" /> Part {q.partNumber} Context
+                    <h4 className="text-sm font-semibold text-primary-600 mb-4 flex items-center gap-2">
+                      <FileText className="w-4 h-4" /> Đoạn chung — Part {q.partNumber}
                     </h4>
                     
                     {q.group?.audioUrl && (
@@ -512,7 +544,7 @@ export default function TestRoom() {
 
                     {q.group?.imageUrl && (
                       <div className="mb-4 flex justify-center">
-                        <img src={q.group.imageUrl} alt="Context" className="max-w-full h-auto rounded-lg border border-slate-200" />
+                        <img src={q.group.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200" />
                       </div>
                     )}
 
@@ -527,7 +559,7 @@ export default function TestRoom() {
                 {/* Câu hỏi trắc nghiệm */}
                 <div id={`question-${q.id}`} className="card sm:p-8 scroll-mt-24">
                   <div className="flex gap-4">
-                    <div className="shrink-0 w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-bold">
+                    <div className="shrink-0 w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold">
                       {index + 1}
                     </div>
                     <div className="flex-1">
@@ -590,10 +622,10 @@ export default function TestRoom() {
           })}
         </div>
 
-        {/* CỘT PHẢI: BUBBLE SHEET (30% - STICKY) */}
-        <div className="w-full lg:w-[30%] hidden lg:block">
+        {/* CỘT PHẢI: BUBBLE SHEET (30% - STICKY, ẩn ở chế độ tập trung) */}
+        <div className={`w-full lg:w-[30%] hidden lg:block ${focusMode ? 'lg:hidden' : ''}`}>
           <div className="card sticky top-24 max-h-[calc(100vh-8rem)] overflow-y-auto">
-            <h3 className="font-bold text-slate-900 mb-4 flex items-center justify-between sticky top-0 bg-white pb-2 z-10 border-b border-slate-100">
+            <h3 className="font-semibold text-slate-900 mb-4 flex items-center justify-between sticky top-0 bg-white pb-2 z-10 border-b border-slate-100">
               Bảng trả lời
               <span className="text-sm font-medium text-primary-600 bg-primary-50 px-3 py-1 rounded-full">
                 {answers.length} / {questions.length}
@@ -626,7 +658,7 @@ export default function TestRoom() {
         <div className="lg:hidden fixed bottom-0 left-0 right-0 bg-white border-t border-slate-200 p-4 z-40 shadow-[0_-4px_6px_-1px_rgb(0,0,0,0.05)]">
            <div className="flex items-center justify-between max-w-md mx-auto">
              <div className="text-sm font-medium text-slate-600">
-               Đã làm: <span className="text-primary-600 font-bold">{answers.length}/{questions.length}</span>
+               Đã làm: <span className="text-primary-600 font-semibold">{answers.length}/{questions.length}</span>
              </div>
              <button 
                 onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -645,9 +677,9 @@ export default function TestRoom() {
             <div className="w-12 h-12 rounded-full bg-primary-50 text-primary-600 flex items-center justify-center mb-4">
               <CheckCircle2 className="w-6 h-6" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Xác nhận nộp bài</h3>
+            <h3 className="text-xl font-semibold text-slate-900 mb-2">Nộp bài nhé?</h3>
             <p className="text-slate-500 mb-6">
-              Bạn đã hoàn thành <b>{answers.length}/{questions.length}</b> câu hỏi. Bạn có chắc chắn muốn nộp bài ngay bây giờ?
+              Bạn làm được <b>{answers.length}/{questions.length}</b> câu. Nộp luôn hay làm tiếp chút nữa?
             </p>
             <div className="flex gap-3">
               <button 
@@ -684,21 +716,21 @@ export default function TestRoom() {
                <div className="w-16 h-16 rounded-full bg-danger-100 text-danger-600 flex items-center justify-center mx-auto mb-4">
                  <AlertTriangle className="w-8 h-8" />
                </div>
-               <h3 className="text-xl font-bold text-danger-900 mb-1">Cảnh báo vi phạm!</h3>
-            </div>
-            <div className="p-6">
-              <p className="text-slate-600 text-center mb-6">
-                Hệ thống phát hiện bạn vừa <b>rời khỏi màn hình làm bài</b>. 
-                <br/><br/>
-                Số lần vi phạm: <span className="font-bold text-danger-600 text-lg">{cheatCount}</span>
-                <br/><br/>
-                <span className="text-sm">Hành vi này đã được tự động lưu lại. Từ 5 lần vi phạm, hệ thống sẽ tự động nộp bài. Vui lòng tập trung làm bài!</span>
-              </p>
+                <h3 className="text-xl font-semibold text-danger-900 mb-1">Nhắc nhẹ một chút</h3>
+             </div>
+             <div className="p-6">
+               <p className="text-slate-600 text-center mb-6">
+                 Bạn vừa <b>rời khỏi màn hình làm bài</b>.
+                 <br/><br/>
+                 Số lần rời màn hình: <span className="font-semibold text-danger-600 text-lg">{cheatCount}</span>
+                 <br/><br/>
+                 <span className="text-sm">Lần này app bỏ qua. Từ lần thứ 5 app sẽ tự nộp bài, bạn tập trung làm tiếp nhé.</span>
+               </p>
               <button 
                 onClick={() => setShowCheatModal(false)}
                 className="btn-danger w-full py-3"
               >
-                Tôi đã hiểu, quay lại làm bài
+                 Quay lại làm bài
               </button>
             </div>
           </div>

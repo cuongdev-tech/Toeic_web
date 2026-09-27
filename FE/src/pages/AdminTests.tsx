@@ -85,7 +85,12 @@ export default function AdminTests() {
       });
       if (res.success) {
         alert('Tạo đề thi thành công! Giờ bạn có thể thêm câu hỏi bên dưới.');
-        setCreatedTestId(res.data.test.id);
+        const newTest = res.data?.test || res.data;
+        setCreatedTestId(newTest?.id || null);
+        if (newTest?.id) {
+          setExistingTests((items) => [newTest, ...items]);
+          setSelectedExistingId(newTest.id);
+        }
         setTestQuestions([]);
       } else {
         throw new Error(res.message);
@@ -111,11 +116,17 @@ export default function AdminTests() {
     const test = existingTests.find((item) => item.id === selectedExistingId);
     if (!test) return;
     const nextStatus = test.status === 'PUBLISHED' ? 'DRAFT' : 'PUBLISHED';
+    // Đề STANDARD bắt đủ cấu trúc 200 câu + đúng 120 phút (BE chặn): báo trước
+    // để admin không bấm Đăng rồi mới biết lỗi.
+    if (nextStatus === 'PUBLISHED' && test.format === 'STANDARD' && test.duration !== 120) {
+      if (!window.confirm(`Đề STANDARD phải đúng 120 phút (hiện ${test.duration} phút). Vẫn thử xuất bản?`)) return;
+    }
     try {
       const res = await fetchApi(`/admin/tests/${test.id}/status`, {
         method: 'PATCH',
         body: JSON.stringify({ status: nextStatus }),
       });
+      if (!res.success && res.status !== 'success') throw new Error(res.message || 'Không thể đổi trạng thái đề thi.');
       setExistingTests((items) => items.map((item) => item.id === test.id ? { ...item, status: nextStatus } : item));
       // Đề luyện chưa chuẩn vẫn cho publish nhưng cảnh báo rõ để admin biết.
       const warnings: string[] = res.data?.structure?.warnings || [];
@@ -131,6 +142,16 @@ export default function AdminTests() {
   const handleAddQuestion = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!createdTestId) return;
+    // Chặn sớm nội dung rỗng ruột ("A. " chỉ có prefix) để BE không trả 400 khó hiểu.
+    if (!questionText.trim()) {
+      alert('Nhập nội dung câu hỏi (không để trống).');
+      return;
+    }
+    const emptyOpt = options.findIndex((o) => !String(o || '').slice(1).replace(/^[\s.\):\-]+/, '').trim());
+    if (emptyOpt >= 0) {
+      alert(`Đáp án ${optionLetters[emptyOpt]} đang trống nội dung.`);
+      return;
+    }
     setLoading(true);
     try {
       const res = await fetchApi(`/admin/tests/${createdTestId}/questions`, {
@@ -196,10 +217,16 @@ export default function AdminTests() {
       for (let i = 0; i < rows.length; i++) {
         const [questionText, optionA, optionB, optionC, optionD, correctAnswer, explanationText, part] = rows[i];
         const lineNo = i + 2;
-        const rowPart = Number(part) || 1;
+        const parsedPart = Number(part);
+        if (part !== undefined && part !== '' && (!Number.isInteger(parsedPart) || parsedPart < 1 || parsedPart > 7)) {
+          failures.push(`Dòng ${lineNo}: Part phải từ 1 đến 7.`);
+          continue;
+        }
+        const rowPart = Number.isInteger(parsedPart) && parsedPart >= 1 && parsedPart <= 7 ? parsedPart : 1;
         const rowLetters = rowPart === 2 ? ['A', 'B', 'C'] : ['A', 'B', 'C', 'D'];
         const rowOptions = rowPart === 2 ? [optionA, optionB, optionC] : [optionA, optionB, optionC, optionD];
-        if (!questionText || !rowLetters.includes(correctAnswer)) {
+        const normalizedAnswer = String(correctAnswer || '').trim().toUpperCase();
+        if (!questionText?.trim() || !rowLetters.includes(normalizedAnswer)) {
           failures.push(`Dòng ${lineNo}: thiếu nội dung hoặc đáp án không thuộc ${rowLetters.join('/')}.`);
           continue;
         }
@@ -210,7 +237,7 @@ export default function AdminTests() {
         try {
           await fetchApi(`/admin/tests/${createdTestId}/questions`, {
             method: 'POST',
-            body: JSON.stringify({ partNumber: rowPart, questionText, options: rowOptions, correctAnswer, explanation: explanationText || '' }),
+            body: JSON.stringify({ partNumber: rowPart, questionText: String(questionText).trim(), options: rowOptions.map((o) => String(o).trim()), correctAnswer: normalizedAnswer, explanation: explanationText || '' }),
           });
           ok += 1;
         } catch (err: any) {
@@ -220,7 +247,7 @@ export default function AdminTests() {
       setImportReport(
         `Import xong: ${ok}/${rows.length} câu thành công${failures.length ? `. Lỗi:\n${failures.slice(0, 10).join('\n')}${failures.length > 10 ? `\n... và ${failures.length - 10} dòng nữa.` : ''}` : '.'}`,
       );
-      loadTestQuestions(createdTestId);
+      await loadTestQuestions(createdTestId);
     } catch (error: any) {
       alert(error.message || 'Không thể import CSV.');
     } finally {
@@ -255,17 +282,23 @@ export default function AdminTests() {
   };
 
   return (
-    <div className="page page-md font-sans">
-      <h1 className="text-2xl font-bold text-slate-900 mb-6 flex items-center gap-2">
-        <FileText className="text-primary-600" /> Quản Trị Đề Thi TOEIC
-      </h1>
+    <div className="page page-md font-sans space-y-6">
+      <div className="hero hero-dark !py-7">
+        <div className="relative">
+        <p className="hero-eyebrow !text-amber-100/80">Dành cho quản trị viên</p>
+        <h1 className="hero-title">
+          <FileText className="w-6 h-6 text-amber-200/90" /> Soạn đề
+        </h1>
+        <p className="hero-sub !text-slate-300/90">Tạo đề mới, hoặc mở đề có sẵn để thêm câu hỏi.</p>
+        </div>
+      </div>
 
       {!createdTestId ? (
         <div className="space-y-6">
           {/* TÍNH NĂNG MỚI: CHỌN ĐỀ THI ĐÃ CÓ */}
           <div className="card space-y-4">
-            <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-              <Edit className="w-5 h-5 text-primary-500" /> Tiếp tục chỉnh sửa đề thi có sẵn
+            <h2 className="text-lg font-semibold text-slate-800 flex items-center gap-2">
+              <Edit className="w-5 h-5 text-primary-500" /> Mở đề có sẵn để thêm câu hỏi
             </h2>
             <div className="flex gap-4">
               <select 
@@ -273,9 +306,9 @@ export default function AdminTests() {
                 onChange={(e) => setSelectedExistingId(e.target.value)}
                 className="input flex-1"
               >
-                <option value="">-- Chọn đề thi bạn muốn thêm câu hỏi --</option>
+                <option value="">Chọn đề muốn thêm câu hỏi</option>
                 {existingTests.map((t: any) => (
-                  <option key={t.id} value={t.id}>{t.title}{t.format === 'STANDARD' ? ' [Chuẩn]' : ''} ({t.status})</option>
+                  <option key={t.id} value={t.id}>{t.title}{t.format === 'STANDARD' ? ' [Chuẩn]' : ''} ({t.status === 'PUBLISHED' ? 'đã đăng' : 'nháp'})</option>
                 ))}
               </select>
               <button 
@@ -285,7 +318,7 @@ export default function AdminTests() {
                 Chọn đề này
               </button>
               <button type="button" onClick={handleTogglePublish} className="inline-flex items-center justify-center gap-2 px-4 py-3 rounded-inner border border-primary-200 text-primary-600 text-sm font-medium transition-colors hover:bg-primary-50">
-                {existingTests.find((item) => item.id === selectedExistingId)?.status === 'PUBLISHED' ? 'Đưa về nháp' : 'Publish'}
+                {existingTests.find((item) => item.id === selectedExistingId)?.status === 'PUBLISHED' ? 'Đưa về nháp' : 'Đăng đề'}
               </button>
             </div>
           </div>
@@ -293,12 +326,12 @@ export default function AdminTests() {
           {/* HOẶC TẠO MỚI (GIỮ NGUYÊN NHƯ CŨ) */}
           <div className="relative flex items-center py-2">
             <div className="flex-grow border-t border-slate-200"></div>
-            <span className="flex-shrink-0 mx-4 text-slate-400 text-sm font-medium">HOẶC TẠO MỚI</span>
+            <span className="flex-shrink-0 mx-4 text-slate-400 text-sm font-medium">Hoặc tạo mới</span>
             <div className="flex-grow border-t border-slate-200"></div>
           </div>
 
           <form onSubmit={handleCreateTest} className="card space-y-4">
-            <h2 className="text-lg font-bold text-slate-800">Khởi tạo thông tin đề thi mới</h2>
+            <h2 className="text-lg font-semibold text-slate-800">Khởi tạo thông tin đề thi mới</h2>
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1">Tiêu đề đề thi</label>
               <input 
@@ -365,7 +398,7 @@ export default function AdminTests() {
 
           <div className="card space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="text-lg font-bold text-slate-800">
+              <h2 className="text-lg font-semibold text-slate-800">
                 Câu hỏi hiện có ({loadingQuestions ? '...' : testQuestions.length})
               </h2>
               <Link to={`/admin/tests/${createdTestId}/edit`} className="text-sm text-primary-600 font-semibold hover:underline">
@@ -399,7 +432,7 @@ export default function AdminTests() {
           </div>
 
           <form onSubmit={handleAddQuestion} className="card space-y-4">
-            <h2 className="text-lg font-bold text-slate-800">Bước 2: Thêm câu hỏi</h2>
+            <h2 className="text-lg font-semibold text-slate-800">Bước 2: Thêm câu hỏi</h2>
             
             <div className="grid grid-cols-2 gap-4">
               <div>
@@ -471,7 +504,7 @@ export default function AdminTests() {
               {loading && <Loader2 className="w-5 h-5 animate-spin" />} <PlusCircle className="w-5 h-5" /> Lưu và Thêm Câu Tiếp Theo
             </button>
             <div className="border-t border-slate-100 pt-4"><label className="block text-sm font-medium text-slate-700 mb-2">Import CSV hàng loạt</label><p className="text-xs text-slate-500 mb-2">Header: questionText, optionA, optionB, optionC, optionD, correctAnswer, explanation, partNumber</p><input type="file" accept=".csv,text/csv" disabled={importing} onChange={handleImportCsv} className="text-sm" />{importReport && <pre className="mt-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-inner p-3 whitespace-pre-wrap">{importReport}</pre>}</div>
-            <div className="border-t border-slate-100 pt-4"><label className="block text-sm font-medium text-slate-700 mb-2">Import Excel</label><p className="text-xs text-slate-500 mb-2">Cột: questionText, optionA, optionB, optionC, optionD, correctAnswer, explanation, partNumber, difficulty, tags</p><input type="file" accept=".xlsx,.xls,.csv" disabled={importing} onChange={handleImportExcel} className="text-sm" /></div>
+            <div className="border-t border-slate-100 pt-4"><label className="block text-sm font-medium text-slate-700 mb-2">Import Excel</label><p className="text-xs text-slate-500 mb-2">Cột: questionText, optionA, optionB, optionC, optionD, correctAnswer, explanation, partNumber, difficulty, tags</p><input type="file" accept=".xlsx,.xls" disabled={importing} onChange={handleImportExcel} className="text-sm" /></div>
           </form>
         </div>
       )}

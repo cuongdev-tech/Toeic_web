@@ -28,5 +28,8 @@ process.on('unhandledRejection', (reason) => {
   console.error('[unhandledRejection]', reason);
 });
 process.on('uncaughtException', (err) => {
+  // State sau uncaughtException có thể đã hỏng (Prisma gãy giữa chừng):
+  // thoát để orchestrator restart sạch thay vì chạy tiếp trong trạng thái què.
   console.error('[uncaughtException]', err);
+  process.exit(1);
 });

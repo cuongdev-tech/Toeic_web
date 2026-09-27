@@ -706,20 +706,22 @@ export const TestAttemptController = {
         return;
       }
 
-      const [total, attempts] = await Promise.all([
-        prisma.testAttempt.count({ where }),
-        prisma.testAttempt.findMany({
-          where,
-          include: {
-            test: {
-              select: { title: true, duration: true }
-            }
-          },
-          orderBy: { startedAt: 'desc' },
-          skip: (pageNum - 1) * limitNum,
-          take: limitNum,
-        }),
-      ]);
+      const total = await prisma.testAttempt.count({ where });
+      // Clamp trang về khoảng hợp lệ (đồng nhất với GET /tests): lọc co lại
+      // thì client không kẹt ở trang trống vượt totalPages.
+      const totalPages = Math.ceil(total / limitNum);
+      const safePage = totalPages ? Math.min(pageNum, totalPages) : 1;
+      const attempts = await prisma.testAttempt.findMany({
+        where,
+        include: {
+          test: {
+            select: { title: true, duration: true }
+          }
+        },
+        orderBy: { startedAt: 'desc' },
+        skip: (safePage - 1) * limitNum,
+        take: limitNum,
+      });
 
       const now = new Date();
       // Giong startTest: chi flip khi qua an han, giu cua so nop muon isLate cho submit.
@@ -738,7 +740,7 @@ export const TestAttemptController = {
         success: true,
         data: {
           attempts,
-          pagination: { page: pageNum, limit: limitNum, total, totalPages: Math.ceil(total / limitNum) },
+          pagination: { page: safePage, limit: limitNum, total, totalPages },
         },
       });
     } catch (error: any) {

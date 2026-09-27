@@ -11,6 +11,7 @@ import transcriptRoutes from './transcript.route';
 import dashboardRoutes from './dashboard.route';
 import adminTestRoutes from './admin.test.route';
 import vocabTopicRoutes from './vocab-topic.route';
+import practiceSessionRoutes from './practice-session.route';
 
 const router = Router();
 
@@ -29,6 +30,7 @@ router.use('/admin/dashboard', dashboardRoutes);
 router.use('/admin', adminRoutes);
 router.use('/users/analytics', analyticsRoutes);
 router.use('/analytics', analyticsRoutes);
+router.use('/practice-sessions', practiceSessionRoutes);
 router.use('/', transcriptRoutes);
 router.use('/admin', adminTestRoutes);
 

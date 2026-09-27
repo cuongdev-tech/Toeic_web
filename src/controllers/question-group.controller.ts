@@ -7,6 +7,12 @@ function fail(res: Response, log: unknown): void {
   res.status(500).json({ success: false, message: 'Không thể xử lý yêu cầu lúc này.' });
 }
 
+/** URL media phải là string gọn (trim + cắt dài); object/số mà String() sẽ thành rác/"[object Object]". */
+function cleanMediaUrl(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim().slice(0, 2000);
+  return trimmed || null;
+}
 /** Audit best-effort: không ghi được log cũng không chặn nghiệp vụ chính. */
 async function audit(actorId: string | undefined, action: string, entityId: string, metadata?: unknown): Promise<void> {
   if (!actorId) return;
@@ -41,8 +47,8 @@ export const QuestionGroupController = {
           title: typeof title === 'string' && title.trim() ? title.trim().slice(0, 200) : null,
           testId: testId ? String(testId) : null,
           partNumber: part.part,
-          audioUrl: audioUrl ? String(audioUrl) : null,
-          imageUrl: imageUrl ? String(imageUrl) : null,
+          audioUrl: audioUrl ? cleanMediaUrl(audioUrl) : null,
+          imageUrl: imageUrl ? cleanMediaUrl(imageUrl) : null,
           passageText: passageText ? String(passageText) : null,
           transcript: parsedTranscript.transcript,
         },
@@ -121,9 +127,9 @@ export const QuestionGroupController = {
         if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
         data.partNumber = parsed.part;
       }
-      if (audioUrl !== undefined) data.audioUrl = audioUrl || null;
-      if (imageUrl !== undefined) data.imageUrl = imageUrl || null;
-      if (passageText !== undefined) data.passageText = passageText || null;
+      if (audioUrl !== undefined) data.audioUrl = audioUrl ? cleanMediaUrl(audioUrl) : null;
+      if (imageUrl !== undefined) data.imageUrl = imageUrl ? cleanMediaUrl(imageUrl) : null;
+      if (passageText !== undefined) data.passageText = passageText ? String(passageText) : null;
       if (transcript !== undefined) {
         const parsed = validateTranscript(transcript);
         if (!parsed.ok) return res.status(400).json({ success: false, message: parsed.message });
@@ -172,10 +178,14 @@ export const QuestionGroupController = {
           data: { questionCount },
         });
       }
-      if (questionCount > 0) {
-        await prisma.question.updateMany({ where: { groupId: id as string }, data: { groupId: null } });
-      }
-      await prisma.questionGroup.delete({ where: { id: id as string } });
+      // Nguyên tử trong 1 transaction: admin khác thêm câu xen giữa lúc đếm và lúc xóa
+      // sẽ không để lại câu mồ côi trỏ nhóm đã mất.
+      await prisma.$transaction(async (tx) => {
+        if (questionCount > 0) {
+          await tx.question.updateMany({ where: { groupId: id as string }, data: { groupId: null } });
+        }
+        await tx.questionGroup.delete({ where: { id: id as string } });
+      });
       await audit(req.user?.id, 'GROUP_DELETED', id as string, { questionCount, forced: questionCount > 0 });
       return res.status(200).json({ success: true, message: 'Xóa Group thành công' });
     } catch (error: any) {

@@ -5,6 +5,8 @@
  * Quy ước (fix các bug cũ):
  * - Chỉ tính lượt ĐÃ NỘP (có submittedAt). Lượt IN_PROGRESS/ABANDONED không streak.
  *   Entry submittedAt null bị bỏ qua (không fallback startedAt gây streak ảo).
+ * - Đợt A mở rộng: extraDayNums là các ngày VN có phiên luyện (PracticeSession).
+ *   Nộp bài HOẶC luyện đủ 1 phiên đều giữ streak — học từ 30 phút không đứt streak.
  * - Ngày theo múi giờ Việt Nam (UTC+7), không theo giờ local của server
  *   (server UTC vs user GMT+7 trước đây lệch 1 ngày quanh nửa đêm).
  * - So sánh bằng số-ngày (day number) nên ngày DST 23h/25h không đứt streak oan.
@@ -46,7 +48,11 @@ export function toDayKey(d: Date): string {
   return toVnDayKey(d);
 }
 
-export function computeStreak(attempts: StreakInput[], now: Date = new Date()): StreakResult {
+export function computeStreak(
+  attempts: StreakInput[],
+  now: Date = new Date(),
+  extraDayNums: Iterable<number> = [],
+): StreakResult {
   const todayNum = toVnDayNumber(now);
   const dayNums = new Set<number>();
   for (const a of attempts) {
@@ -54,6 +60,11 @@ export function computeStreak(attempts: StreakInput[], now: Date = new Date()): 
     if (!a.submittedAt) continue;
     const n = toVnDayNumber(new Date(a.submittedAt));
     if (n > todayNum) continue; // bỏ ngày tương lai
+    dayNums.add(n);
+  }
+  // Ngày có phiên luyện (practice session): cùng ngày nộp+luyện chỉ tính 1 ngày.
+  for (const n of extraDayNums) {
+    if (!Number.isInteger(n) || n > todayNum) continue; // bỏ rác + tương lai
     dayNums.add(n);
   }
 

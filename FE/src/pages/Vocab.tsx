@@ -1,8 +1,11 @@
 import React, { useState, useEffect } from 'react';
+import { Link } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
-import { BookOpen, Plus, Layers, List, Sparkles, Trash2, Edit2, Search, Download, Compass } from 'lucide-react';
+import { BookOpen, Plus, Layers, List, Sparkles, Trash2, Edit2, Search, Download, Compass, HelpCircle, Zap, Eye, Flame } from 'lucide-react';
 import Flashcard from '../components/Flashcard';
 import TopicExplorer from '../components/TopicExplorer';
+import WordContextPanel from '../components/WordContextPanel';
+import { speakEnglish as pronounce } from '../lib/speech';
 
 export default function Vocab() {
   const [vocabs, setVocabs] = useState<any[]>([]);
@@ -13,6 +16,7 @@ export default function Vocab() {
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedLevel, setSelectedLevel] = useState('');
+  const [selectedKind, setSelectedKind] = useState<'all' | 'word' | 'phrase'>('all');
   const [dueOnly, setDueOnly] = useState(true);
 
   // Flashcard state
@@ -25,6 +29,9 @@ export default function Vocab() {
   const [editingId, setEditingId] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [importing, setImporting] = useState(false);
+
+  // Panel ngữ cảnh (Phase 5): { vocabId, word } của từ đang xem
+  const [contextFor, setContextFor] = useState<{ vocabId: string; word: string } | null>(null);
 
   useEffect(() => {
     const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 300);
@@ -45,7 +52,8 @@ export default function Vocab() {
       const params = new URLSearchParams();
       if (debouncedSearch) params.append('search', debouncedSearch);
       if (selectedLevel !== '') params.append('level', selectedLevel);
-      if (dueOnly && tab === 'flashcard') params.append('due', 'true');
+      if (selectedKind !== 'all') params.append('kind', selectedKind);
+      if (dueOnly && tab !== 'explore') params.append('due', 'true');
       if (params.toString()) queryStr = `?${params.toString()}`;
 
       const res = await fetchApi(`/vocab${queryStr}`, signal ? { signal } : {});
@@ -66,7 +74,7 @@ export default function Vocab() {
     loadVocabs(controller.signal);
     return () => controller.abort();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [debouncedSearch, selectedLevel, dueOnly, tab]);
+  }, [debouncedSearch, selectedLevel, selectedKind, dueOnly, tab]);
 
   const buildCsv = (rows: any[]) =>
     ['word,meaning,status,nextReviewDate', ...rows.map((v) => [v.word, v.meaning, v.status, v.nextReviewDate].map((value) => `"${String(value ?? '').replaceAll('"', '""')}"`).join(','))].join('\n');
@@ -159,10 +167,6 @@ export default function Vocab() {
     }
   };
 
-  const pronounce = (text: string) => {
-    if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-  };
-
   const handleSaveVocab = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!word || !meaning) return;
@@ -247,29 +251,35 @@ export default function Vocab() {
 
   return (
     <div className="page page-md space-y-6">
-      <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
-        <h1 className="text-2xl font-bold text-slate-900 flex items-center gap-2">
-          <BookOpen className="text-primary-600" /> Sổ tay Từ vựng TOEIC
-        </h1>
-        <div className="flex items-center gap-3">
+      <div className="hero hero-mint !py-7">
+        <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
+        <div className="relative flex flex-col md:flex-row justify-between items-start md:items-center gap-4">
+          <div>
+            <p className="hero-eyebrow">Từ vựng</p>
+            <h1 className="hero-title">
+              <BookOpen className="w-6 h-6" /> Sổ tay từ
+            </h1>
+            <p className="hero-sub">Từ nào đến hạn sẽ hiện lên trước. Thuộc thì thưa dần, chưa thuộc thì gặp lại sớm.</p>
+          </div>
+        <div className="flex items-center gap-2 flex-wrap">
           <button
             onClick={handleSeedDefault}
-            className="flex items-center gap-1.5 px-3 py-2 bg-success-50 text-success-600 rounded-xl text-sm font-medium hover:bg-success-100 transition-colors"
+            className="flex items-center gap-1.5 px-3 py-2 bg-white/15 text-white border border-white/25 rounded-xl text-sm font-semibold hover:bg-white/25 transition-colors"
           >
-            <Download className="w-4 h-4" /> Nạp từ mẫu TOEIC
+            <Download className="w-4 h-4" /> Nạp từ mẫu
           </button>
-          <button onClick={exportCsv} title="Xuất đúng danh sách đang hiển thị (đang lọc thì chỉ xuất subset đó)" className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors">
+          <button onClick={exportCsv} title="Xuất đúng danh sách đang hiển thị" className="flex items-center gap-1.5 px-3 py-2 bg-white/15 text-white border border-white/25 rounded-xl text-sm font-semibold hover:bg-white/25 transition-colors">
             <Download className="w-4 h-4" /> Xuất CSV
           </button>
-          <button onClick={exportAllCsv} title="Xuất toàn bộ sổ tay, bỏ mọi bộ lọc" className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors">
+          <button onClick={exportAllCsv} title="Xuất toàn bộ sổ tay, bỏ mọi bộ lọc" className="flex items-center gap-1.5 px-3 py-2 bg-white/15 text-white border border-white/25 rounded-xl text-sm font-semibold hover:bg-white/25 transition-colors">
             <Download className="w-4 h-4" /> Xuất tất cả
           </button>
-          <label className="flex items-center gap-1.5 px-3 py-2 bg-slate-100 text-slate-700 rounded-xl text-sm font-medium hover:bg-slate-200 transition-colors cursor-pointer"><Download className="w-4 h-4" /> Nhập CSV<input type="file" accept=".csv,text/csv" disabled={importing} onChange={importCsv} className="hidden" /></label>
-          <div className="flex bg-slate-100 p-1 rounded-xl">
+          <label className="flex items-center gap-1.5 px-3 py-2 bg-white/15 text-white border border-white/25 rounded-xl text-sm font-semibold hover:bg-white/25 transition-colors cursor-pointer"><Download className="w-4 h-4" /> Nhập CSV<input type="file" accept=".csv,text/csv" disabled={importing} onChange={importCsv} className="hidden" /></label>
+          <div className="flex bg-black/20 p-1 rounded-xl border border-white/20">
             <button
               onClick={() => setTab('flashcard')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                tab === 'flashcard' ? 'bg-white text-primary-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                tab === 'flashcard' ? 'bg-white text-emerald-700 shadow-sm' : 'text-white/80 hover:text-white'
               }`}
             >
               <Layers className="w-4 h-4" /> Flashcard
@@ -277,7 +287,7 @@ export default function Vocab() {
             <button
               onClick={() => setTab('list')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                tab === 'list' ? 'bg-white text-primary-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                tab === 'list' ? 'bg-white text-emerald-700 shadow-sm' : 'text-white/80 hover:text-white'
               }`}
             >
               <List className="w-4 h-4" /> Danh sách ({vocabs.length})
@@ -285,13 +295,55 @@ export default function Vocab() {
             <button
               onClick={() => setTab('explore')}
               className={`flex items-center gap-2 px-4 py-2 rounded-lg text-sm font-medium transition-all ${
-                tab === 'explore' ? 'bg-white text-primary-600 shadow-sm' : 'text-slate-600 hover:text-slate-900'
+                tab === 'explore' ? 'bg-white text-emerald-700 shadow-sm' : 'text-white/80 hover:text-white'
               }`}
             >
               <Compass className="w-4 h-4" /> Khám phá
             </button>
           </div>
         </div>
+        </div>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Link to="/vocab/quiz" className="card card-accent p-4 flex items-center gap-3 hover:shadow-card-hover transition-all">
+          <span className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-primary-50 text-primary-600 shrink-0">
+            <HelpCircle className="w-5 h-5" />
+          </span>
+          <span>
+            <span className="block font-semibold text-slate-900">Kiểm tra từ vựng</span>
+            <span className="block text-xs text-slate-500 mt-0.5">Trắc nghiệm, gõ chính tả, đúng/sai, nghe rồi viết — làm xong tự cập nhật thẻ</span>
+          </span>
+        </Link>
+        <Link to="/vocab/quiz?source=hard" className="card card-accent p-4 flex items-center gap-3 hover:shadow-card-hover transition-all">
+          <span className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-danger-50 text-danger-600 shrink-0">
+            <Flame className="w-5 h-5" />
+          </span>
+          <span>
+            <span className="block font-semibold text-slate-900">Ôn dồn mấy từ hay quên</span>
+            <span className="block text-xs text-slate-500 mt-0.5">Mấy từ toàn bị đánh “chưa thuộc” gom hết vô đây</span>
+          </span>
+        </Link>
+      </div>
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <Link to="/vocab/game" className="card card-accent p-4 flex items-center gap-3 hover:shadow-card-hover transition-all">
+          <span className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-warning-50 text-warning-600 shrink-0">
+            <Zap className="w-5 h-5" />
+          </span>
+          <span>
+            <span className="block font-semibold text-slate-900">Game nối từ bấm giờ</span>
+            <span className="block text-xs text-slate-500 mt-0.5">Nối từ với nghĩa, đua với đồng hồ, nối sai trừ 3 giây</span>
+          </span>
+        </Link>
+        <Link to="/dictionary" className="card card-accent p-4 flex items-center gap-3 hover:shadow-card-hover transition-all">
+          <span className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-sky-50 text-sky-600 shrink-0">
+            <Search className="w-5 h-5" />
+          </span>
+          <span>
+            <span className="block font-semibold text-slate-900">Từ điển tra nhanh</span>
+            <span className="block text-xs text-slate-500 mt-0.5">Gõ từ ra nghĩa, ví dụ, phát âm — lưu vào sổ 1 chạm</span>
+          </span>
+        </Link>
       </div>
 
       {tab !== 'explore' && (
@@ -347,17 +399,27 @@ export default function Vocab() {
           />
         </div>
         <div className="flex items-center gap-2 w-full md:w-auto">
+          <span className="text-sm font-medium text-slate-500 whitespace-nowrap">Loại:</span>
+          <select
+            value={selectedKind}
+            onChange={(e) => setSelectedKind(e.target.value as 'all' | 'word' | 'phrase')}
+            className="input md:w-auto"
+          >
+            <option value="all">Từ đơn + cụm từ</option>
+            <option value="word">Từ đơn</option>
+            <option value="phrase">Cụm từ cố định</option>
+          </select>
           <span className="text-sm font-medium text-slate-500 whitespace-nowrap">Cấp độ:</span>
           <select
             value={selectedLevel}
             onChange={(e) => setSelectedLevel(e.target.value)}
             className="input md:w-auto"
           >
-            <option value="">Tất cả cấp độ</option>
-            <option value="0">Level 0 (Mới / Cần ôn)</option>
-            <option value="1">Level 1</option>
-            <option value="2">Level 2</option>
-            <option value="3">Level 3+</option>
+            <option value="">Tất cả các cấp</option>
+            <option value="0">Cấp 0 (mới, cần ôn nhiều)</option>
+            <option value="1">Cấp 1</option>
+            <option value="2">Cấp 2</option>
+            <option value="3">Cấp 3 trở lên</option>
           </select>
           <label className="flex items-center gap-2 text-sm text-slate-600 whitespace-nowrap"><input type="checkbox" checked={dueOnly} onChange={(event) => setDueOnly(event.target.checked)} className="accent-primary-600" /> Cần ôn hôm nay</label>
         </div>
@@ -370,7 +432,7 @@ export default function Vocab() {
       ) : vocabs.length === 0 ? (
         <div className="card p-12 text-center space-y-3">
           <Sparkles className="w-10 h-10 text-primary-400 mx-auto" />
-          <p className="text-lg font-semibold text-slate-800">Không tìm thấy từ vựng nào!</p>
+          <p className="text-lg font-semibold text-slate-800">Chưa thấy từ nào.</p>
           <p className="text-sm text-slate-500">Hãy thử tìm kiếm từ khóa khác, bấm "Nạp từ mẫu TOEIC" hoặc thêm từ mới vào sổ tay.</p>
         </div>
       ) : tab === 'flashcard' ? (
@@ -387,6 +449,15 @@ export default function Vocab() {
             onKnown={() => handleReview(true)}
             onUnknown={() => handleReview(false)}
           />
+          {vocabs[currentIndex] && (
+            <button
+              type="button"
+              onClick={() => setContextFor({ vocabId: vocabs[currentIndex].id, word: vocabs[currentIndex].word })}
+              className="mt-3 inline-flex items-center gap-1.5 text-sm font-medium text-primary-600 hover:underline"
+            >
+              <Eye className="w-4 h-4" /> Xem từ trong ngữ cảnh
+            </button>
+          )}
         </div>
       ) : (
         /* Giao diện Danh sách từ vựng */
@@ -395,13 +466,25 @@ export default function Vocab() {
             {vocabs.map((v) => (
               <div key={v.id} className="p-4 flex items-center justify-between hover:bg-slate-50 transition-colors">
                 <div>
-                  <h3 className="font-bold text-slate-900">{v.word}</h3>
+                  <h3 className="font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
+                    {v.word}
+                    {/\s/.test(String(v.word || '').trim()) && (
+                      <span className="text-[11px] font-medium bg-mint-50 text-mint-700 border border-mint-200 px-2 py-0.5 rounded-full">cụm từ</span>
+                    )}
+                  </h3>
                   <p className="text-sm text-slate-600">{v.meaning}</p>
                 </div>
                 <div className="flex items-center gap-3">
                   <span className="text-xs bg-slate-100 text-slate-600 px-3 py-1 rounded-full font-medium">
-                    Level {v.status}
+                    Cấp {v.status}
                   </span>
+                  <button
+                    onClick={() => setContextFor({ vocabId: v.id, word: v.word })}
+                    className="p-2 text-slate-400 hover:text-primary-600 transition-colors rounded-lg hover:bg-primary-50"
+                    title="Xem từ trong ngữ cảnh"
+                  >
+                    <Eye className="w-4 h-4" />
+                  </button>
                   <button
                     onClick={() => handleEdit(v)}
                     className="p-2 text-slate-400 hover:text-primary-600 transition-colors rounded-lg hover:bg-primary-50"
@@ -421,6 +504,9 @@ export default function Vocab() {
             ))}
           </div>
         </div>
+      )}
+      {contextFor && (
+        <WordContextPanel vocabId={contextFor.vocabId} displayWord={contextFor.word} onClose={() => setContextFor(null)} />
       )}
     </div>
   );

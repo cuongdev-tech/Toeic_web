@@ -104,11 +104,55 @@ function pickRefreshToken(data: any): string | null {
   return data?.refreshToken || data?.data?.refreshToken || null;
 }
 
-export async function fetchApi(endpoint: string, options: RequestInit = {}) {
+// Single-flight: nhiều request 401 cùng lúc chỉ gọi /auth/refresh đúng 1 lần.
+// (Refresh token ở BE single-use — gọi song song là request thua rớt 401 oan.)
+let refreshPromise: Promise<string | null> | null = null;
+
+function doRefresh(): Promise<string | null> {
+  if (!refreshPromise) {
+    refreshPromise = (async (): Promise<string | null> => {
+      const refreshToken = getRefreshToken();
+      if (!refreshToken) return null;
+      try {
+        const refreshResponse = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ refreshToken }),
+        });
+        if (!refreshResponse.ok) return null;
+        const refreshData = await refreshResponse.json().catch(() => ({}));
+        const newToken = pickToken(refreshData);
+        const newRefresh = pickRefreshToken(refreshData);
+        if (!newToken) return null;
+        try {
+          const store = refreshTokenStore();
+          store.setItem('token', newToken);
+          if (newRefresh) store.setItem('refreshToken', newRefresh);
+        } catch { /* quota: vẫn dùng token mới (in-memory) cho request hiện tại */ }
+        return newToken;
+      } catch {
+        // Lỗi mạng khi refresh: trả null để caller giữ response 401 gốc.
+        return null;
+      } finally {
+        refreshPromise = null;
+      }
+    })();
+  }
+  return refreshPromise;
+}
+
+export interface FetchApiOptions extends RequestInit {
+  /** Timeout riêng cho request này (ms). Mặc định REQUEST_TIMEOUT_MS. */
+  timeoutMs?: number;
+}
+
+export async function fetchApi(endpoint: string, options: FetchApiOptions = {}) {
+  const { timeoutMs, ...fetchOptions } = options;
+  const timeout = typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : REQUEST_TIMEOUT_MS;
   const token = getAccessToken();
 
-  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
-  const headers = new Headers(options.headers || {});
+  const isFormData = typeof FormData !== 'undefined' && fetchOptions.body instanceof FormData;
+  const headers = new Headers(fetchOptions.headers || {});
   // Không ép Content-Type khi gửi FormData để trình duyệt tự gắn multipart boundary
   if (!isFormData && !headers.has('Content-Type')) {
     headers.set('Content-Type', 'application/json');
@@ -118,13 +162,21 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
     headers.set('Authorization', `Bearer ${token}`);
   }
 
+  const baseUrl = `${API_BASE_URL}${endpoint}`;
   let response: Response;
   try {
-    response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, {
-      ...options,
+    response = await fetchWithTimeout(baseUrl, {
+      ...fetchOptions,
       headers,
-    });
+    }, timeout);
   } catch (err: any) {
+    // Người dùng abort (đổi filter/unmount): giữ tên AbortError để caller
+    // phân biệt với timeout thật, tránh báo lỗi oan.
+    if (err?.name === 'AbortError' && (userSignal?.aborted || init.signal === controller.signal)) {
+      const aborted = new ApiError(408, 'Đã hủy yêu cầu.');
+      aborted.name = 'AbortError';
+      throw aborted;
+    }
     if (err?.name === 'AbortError') {
       throw new ApiError(408, 'Máy chủ phản hồi quá lâu. Hãy thử lại.');
     }
@@ -138,42 +190,24 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
 
   // Chỉ 401 mới refresh (403 là cấm quyền — refresh cũng vô ích, tránh spam /auth/refresh).
   if (response.status === 401 && endpoint !== '/auth/login' && endpoint !== '/auth/refresh' && endpoint !== '/auth/logout') {
-    const refreshToken = getRefreshToken();
-    if (refreshToken) {
+    const failedToken = token;
+    const newToken = await doRefresh();
+    // Token mới của tab này, hoặc tab khác vừa refresh thành công (storage đã đổi
+    // trong lúc tab này chờ) — thử lại request đúng 1 lần thay vì logout oan.
+    const stored = getAccessToken();
+    const retryToken = newToken || (stored && stored !== failedToken ? stored : null);
+    if (retryToken) {
+      headers.set('Authorization', `Bearer ${retryToken}`);
       try {
-        const refreshResponse = await fetchWithTimeout(`${API_BASE_URL}/auth/refresh`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ refreshToken }),
-        });
-        if (refreshResponse.ok) {
-          const refreshData = await refreshResponse.json().catch(() => ({}));
-          const newToken = pickToken(refreshData);
-          const newRefresh = pickRefreshToken(refreshData);
-          if (newToken) {
-            try {
-              const store = refreshTokenStore();
-              store.setItem('token', newToken);
-              if (newRefresh) store.setItem('refreshToken', newRefresh);
-            } catch { /* quota: vẫn dùng token mới cho request hiện tại */ }
-            headers.set('Authorization', `Bearer ${newToken}`);
-            try {
-              response = await fetchWithTimeout(`${API_BASE_URL}${endpoint}`, { ...options, headers });
-            } catch (err: any) {
-              if (err?.name === 'AbortError') throw new ApiError(408, 'Máy chủ phản hồi quá lâu. Hãy thử lại.');
-              throw new ApiError(0, 'Không kết nối được tới máy chủ API. Hãy thử lại.');
-            }
-          }
-        } else if (refreshResponse.status === 401 || refreshResponse.status === 403) {
-          clearSession();
-          redirectToLogin();
-        }
-      } catch {
-        // Lỗi mạng khi refresh: giữ response 401 gốc để xử lý bên dưới.
+        response = await fetchWithTimeout(baseUrl, { ...fetchOptions, headers }, timeout);
+      } catch (err: any) {
+        if (err?.name === 'AbortError') throw new ApiError(408, 'Máy chủ phản hồi quá lâu. Hãy thử lại.');
+        throw new ApiError(0, 'Không kết nối được tới máy chủ API. Hãy thử lại.');
       }
     } else {
-      // 401 mà không còn refresh token: token hỏng phải xóa ngay nếu không lần sau
-      // isTokenUsable() vẫn true (JWT chưa exp) gây loop 401.
+      // Refresh hỏng + không có token mới: phiên chết thật mới logout.
+      // (401 mà không còn refresh token: token hỏng phải xóa ngay nếu không lần sau
+      // isTokenUsable() vẫn true gây loop 401.)
       clearSession();
       redirectToLogin();
     }
@@ -189,7 +223,13 @@ export async function fetchApi(endpoint: string, options: RequestInit = {}) {
   }
 
   if (!response.ok) {
-    throw new ApiError(response.status, data.message || 'Có lỗi xảy ra từ máy chủ.');
+    let message = data.message || 'Có lỗi xảy ra từ máy chủ.';
+    // 429 kèm Retry-After từ server: báo rõ số giây để user không bấm liên tục.
+    if (response.status === 429) {
+      const wait = Number(response.headers.get('Retry-After'));
+      message += Number.isFinite(wait) && wait > 0 ? ` Thử lại sau ${wait} giây.` : ' Vui lòng thử lại sau.';
+    }
+    throw new ApiError(response.status, message);
   }
 
   return data;

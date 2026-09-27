@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
+import { formatVnDate } from '../lib/vn-date';
 import {
   ArrowLeft,
   Award,
@@ -29,6 +30,10 @@ export default function AdminUserDetail() {
   const [copied, setCopied] = useState(false);
 
   const loadDetail = async () => {
+    // Đổi học viên thì xóa mật khẩu tạm của người trước, kẻo lộ sang người sau.
+    setTempPassword(null);
+    setCopied(false);
+    setLoading(true);
     try {
       const res = await fetchApi(`/admin/users/${userId}/detail`);
       setData(res.data);
@@ -88,13 +93,17 @@ export default function AdminUserDetail() {
 
   const {
     user,
-    overview,
-    streak,
+    overview = {},
+    streak = {},
     scoreHistory = [],
     recentAttempts = [],
     mostMissedQuestions = [],
-    vocabCount,
-  } = data;
+    vocabCount = 0,
+  } = data || {};
+  const totalCompleted = overview.totalCompleted ?? 0;
+  const bestScore = typeof overview.bestScore === 'number' ? overview.bestScore : null;
+  const averageScore = typeof overview.averageScore === 'number' ? overview.averageScore : null;
+  const longestStreak = streak.longestStreak ?? 0;
 
   return (
     <div className="page page-xl space-y-6">
@@ -113,8 +122,8 @@ export default function AdminUserDetail() {
           <User className="w-8 h-8" />
         </span>
         <div className="flex-1 min-w-0">
-          <h1 className="text-2xl font-bold text-slate-900 truncate">{user.fullName}</h1>
-          <p className="text-sm text-slate-500">{user.email} • Tham gia {new Date(user.createdAt).toLocaleDateString('vi-VN')}</p>
+          <h1 className="text-2xl font-semibold text-slate-900 truncate">{user.fullName}</h1>
+          <p className="text-sm text-slate-500">{user.email} • Tham gia {formatVnDate(user.createdAt)}</p>
           <p className="text-sm text-slate-500 mt-1">Mục tiêu: <strong className="text-slate-800">{user.targetScore}</strong> • Từ vựng: <strong className="text-slate-800">{vocabCount}</strong></p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -133,7 +142,7 @@ export default function AdminUserDetail() {
         <section className="card" style={{ background: 'var(--color-warning-50)', borderColor: 'var(--color-warning-200)' }}>
           <p className="text-sm font-semibold" style={{ color: 'var(--color-warning-800)' }}>Mật khẩu tạm (chỉ hiện 1 lần — gửi ngay cho học viên):</p>
           <div className="flex items-center gap-3 mt-2">
-            <code className="font-mono text-lg font-bold bg-white border border-warning-200 rounded-inner px-4 py-2">{tempPassword}</code>
+            <code className="font-mono text-lg font-semibold bg-white border border-warning-200 rounded-inner px-4 py-2">{tempPassword}</code>
             <button onClick={copyPassword} className="btn-secondary px-3 py-2 text-sm">
               <Copy className="w-4 h-4" /> {copied ? 'Đã chép' : 'Chép'}
             </button>
@@ -145,15 +154,15 @@ export default function AdminUserDetail() {
       {/* Stat học tập */}
       <section className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         {[
-          { icon: <Award className="w-5 h-5" />, label: 'Bài đã nộp', value: overview.totalCompleted },
-          { icon: <BarChart3 className="w-5 h-5" />, label: 'Điểm cao nhất', value: `${overview.bestScore}/990` },
-          { icon: <CheckCircle2 className="w-5 h-5" />, label: 'Điểm trung bình', value: `${overview.averageScore}/990` },
-          { icon: <Flame className="w-5 h-5" />, label: 'Streak dài nhất', value: `${streak.longestStreak} ngày` },
+          { icon: <Award className="w-5 h-5" />, label: 'Bài đã nộp', value: `${totalCompleted}` },
+          { icon: <BarChart3 className="w-5 h-5" />, label: 'Điểm cao nhất', value: bestScore !== null ? `${bestScore}/990` : '—' },
+          { icon: <CheckCircle2 className="w-5 h-5" />, label: 'Điểm trung bình', value: averageScore !== null ? `${averageScore}/990` : '—' },
+          { icon: <Flame className="w-5 h-5" />, label: 'Streak dài nhất', value: `${longestStreak} ngày` },
         ].map((s) => (
           <div key={s.label} className="card p-5">
             <div className="text-primary-600 mb-2">{s.icon}</div>
             <p className="text-sm text-slate-500">{s.label}</p>
-            <p className="text-2xl font-bold text-slate-900 mt-1">{s.value}</p>
+            <p className="text-2xl font-semibold text-slate-900 mt-1">{s.value}</p>
           </div>
         ))}
       </section>
@@ -161,7 +170,7 @@ export default function AdminUserDetail() {
       {/* Mini chart tiến bộ */}
       {scoreHistory.length > 0 && (
         <section className="card">
-          <h2 className="font-bold text-slate-900 mb-4">Tiến bộ điểm số</h2>
+          <h2 className="font-semibold text-slate-900 mb-4">Tiến bộ điểm số</h2>
           <Suspense fallback={<ChartLoading />}>
             <ScoreHistoryChart data={scoreHistory} />
           </Suspense>
@@ -171,7 +180,7 @@ export default function AdminUserDetail() {
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
         {/* Lịch sử thi */}
         <section className="card">
-          <h2 className="font-bold text-slate-900 mb-4">Lịch sử thi gần đây</h2>
+          <h2 className="font-semibold text-slate-900 mb-4">Lịch sử thi gần đây</h2>
           {recentAttempts.length === 0 ? (
             <p className="text-sm text-slate-500">Chưa có lượt thi nào.</p>
           ) : (
@@ -180,13 +189,13 @@ export default function AdminUserDetail() {
                 <div key={a.id} className="py-3 flex items-center justify-between gap-3">
                   <div className="min-w-0">
                     <p className="text-sm font-semibold text-slate-900 truncate">{a.testTitle}</p>
-                    <p className="text-xs text-slate-500">{new Date(a.submittedAt || a.startedAt).toLocaleDateString('vi-VN')} • {a.status}</p>
+                    <p className="text-xs text-slate-500">{formatVnDate(a.submittedAt || a.startedAt)} • {a.status === 'SUBMITTED' ? 'Đã nộp' : a.status === 'IN_PROGRESS' ? 'Đang làm dở' : a.status === 'ABANDONED' ? 'Đã bỏ' : a.status}</p>
                   </div>
                   <div className="flex items-center gap-3 shrink-0">
-                    <span className="text-sm font-bold text-primary-600">{a.status === 'SUBMITTED' ? `${a.totalScore}` : '—'}</span>
+                    <span className="text-sm font-semibold text-primary-600">{a.status === 'SUBMITTED' ? `${a.totalScore ?? '—'}` : '—'}</span>
                     {a.status === 'SUBMITTED' && (
-                      <button onClick={() => navigate(`/tests/review/${a.id}`)} className="text-xs text-primary-600 hover:underline">
-                        Xem bài
+                      <button onClick={() => navigate(`/admin/tests/${a.testId}/preview`)} className="text-xs text-primary-600 hover:underline">
+                        Xem đề
                       </button>
                     )}
                   </div>
@@ -198,7 +207,7 @@ export default function AdminUserDetail() {
 
         {/* Câu sai nhiều */}
         <section className="card">
-          <h2 className="font-bold text-slate-900 mb-1 flex items-center gap-2">
+          <h2 className="font-semibold text-slate-900 mb-1 flex items-center gap-2">
             <BookOpen className="w-4 h-4 text-primary-600" /> Câu hay sai nhất
           </h2>
           <p className="text-xs text-slate-500 mb-4">Để gợi ý học viên ôn lại hoặc rà soát chất lượng câu hỏi.</p>

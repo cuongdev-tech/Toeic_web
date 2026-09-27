@@ -60,7 +60,7 @@ export function DistBar({ dist, correct }: { dist: DistMap; correct: string }) {
       </div>
       <div className="flex gap-2 mt-1 text-[10px] text-slate-500">
         {['A', 'B', 'C', 'D'].map((key) => (
-          <span key={key} className={key === correct ? 'font-bold text-slate-800' : ''} title={key === correct ? 'Đáp án đúng' : `Đáp án ${key}`}>
+          <span key={key} className={key === correct ? 'font-semibold text-slate-800' : ''} title={key === correct ? 'Đáp án đúng' : `Đáp án ${key}`}>
             {key}{key === correct ? '✓' : ''}: {dist[key] || 0}
           </span>
         ))}

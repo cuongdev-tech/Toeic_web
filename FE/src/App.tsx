@@ -1,7 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
-import { clearSession, getAccessToken, getStoredUserRaw } from './lib/api';
+import { getAccessToken, getStoredUserRaw } from './lib/api';
 import ChartLoading from './components/ChartLoading';
 import Login from './pages/Login';
 import Register from './pages/Register';
@@ -29,6 +29,16 @@ const Analytics = lazy(() => import('./pages/Analytics'));
 const Mistakes = lazy(() => import('./pages/Mistakes'));
 const Achievements = lazy(() => import('./pages/Achievements'));
 const Practice = lazy(() => import('./pages/Practice'));
+const ListeningPractice = lazy(() => import('./pages/ListeningPractice'));
+const VocabQuiz = lazy(() => import('./pages/VocabQuiz'));
+const VocabMatch = lazy(() => import('./pages/VocabMatch'));
+const Dictionary = lazy(() => import('./pages/Dictionary'));
+const Placement = lazy(() => import('./pages/Placement'));
+const Grammar = lazy(() => import('./pages/Grammar'));
+const MiniTest = lazy(() => import('./pages/MiniTest'));
+const Daily = lazy(() => import('./pages/Daily'));
+const Pronunciation = lazy(() => import('./pages/Pronunciation'));
+const Today = lazy(() => import('./pages/Today'));
 
 function PageFallback() {
   return (
@@ -39,24 +49,18 @@ function PageFallback() {
 }
 
 function isTokenUsable(): boolean {
-  const token = getAccessToken();
-  if (!token) return false;
-  // Guard UX: loại token hết hạn ở client (BE vẫn verify thật bằng JWT + isActive).
-  try {
-    const payload = JSON.parse(atob(token.split('.')[1] || ''));
-    if (payload?.exp && Date.now() / 1000 > payload.exp) {
-      clearSession();
-      return false;
-    }
-  } catch { /* token lạ: để BE từ chối, không chặn cứng ở đây */ }
-  return true;
+  // Guard UX: chỉ check có token (BE verify thật bằng JWT + isActive).
+  // KHÔNG clear khi access hết hạn ở đây: refresh token 7 ngày còn hiệu lực
+  // phải được dùng — fetchApi tự refresh trong suốt khi gặp 401 rồi mới quyết
+  // định logout. Clear sớm làm user bị văng oan sau 15 phút idle.
+  return !!getAccessToken();
 }
 
 function NotFound() {
   return (
     <div className="page page-md py-20 text-center">
-      <p className="text-5xl font-extrabold text-slate-200">404</p>
-      <h1 className="text-xl font-bold text-slate-900 mt-2">Không tìm thấy trang</h1>
+      <p className="text-5xl font-semibold text-slate-200">404</p>
+      <h1 className="text-xl font-semibold text-slate-900 mt-2">Không tìm thấy trang</h1>
       <p className="text-sm text-slate-500 mt-1">Địa chỉ bạn truy cập không tồn tại.</p>
       <a href="/" className="inline-block mt-6 text-sm font-semibold text-primary-600 hover:underline">Về trang chủ</a>
     </div>
@@ -113,6 +117,43 @@ const PublicRoute = ({ children }: { children: React.ReactNode }) => {
   }
   return <>{children}</>;
 };
+
+function AppFooter() {
+  return (
+    <footer className="mt-10 border-t border-orange-100 bg-[#2b1a10] text-orange-100/90">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 grid grid-cols-1 sm:grid-cols-3 gap-8">
+        <div>
+          <p className="font-semibold text-white text-lg">TOEIC Master</p>
+          <p className="text-sm mt-2 leading-6">Học từ vựng, luyện nghe, thi thử tính giờ. Mỗi ngày một ít, điểm lên lúc nào không hay.</p>
+        </div>
+        <div className="text-sm">
+          <p className="font-semibold text-white mb-2">Học nhanh</p>
+          <div className="flex flex-col gap-1.5">
+            <a href="/tests" className="hover:text-white">Thư viện đề thi</a>
+            <a href="/placement" className="hover:text-white">Test đầu vào</a>
+            <a href="/grammar" className="hover:text-white">Ngữ pháp</a>
+            <a href="/pronunciation" className="hover:text-white">Luyện phát âm</a>
+            <a href="/mini-test" className="hover:text-white">Đề mini tự trộn</a>
+            <a href="/daily" className="hover:text-white">Thử thách mỗi ngày</a>
+            <a href="/vocab" className="hover:text-white">Sổ tay từ vựng</a>
+            <a href="/dictionary" className="hover:text-white">Từ điển tra nhanh</a>
+            <a href="/practice" className="hover:text-white">Luyện theo Part</a>
+            <a href="/mistakes" className="hover:text-white">Sổ tay câu sai</a>
+          </div>
+        </div>
+        <div className="text-sm">
+          <p className="font-semibold text-white mb-2">Tiến độ của bạn</p>
+          <div className="flex flex-col gap-1.5">
+            <a href="/today" className="hover:text-white">Hôm nay học gì</a>
+            <a href="/student-dashboard" className="hover:text-white">Bảng tiến độ</a>
+            <a href="/achievements" className="hover:text-white">Huy hiệu</a>
+          </div>
+        </div>
+      </div>
+      <div className="border-t border-white/10 py-4 text-center text-xs text-orange-200/70">Học đều mỗi ngày còn hơn cày một bữa. Chúc bạn sớm cán mốc điểm mình muốn.</div>
+    </footer>
+  );
+}
 
 export default function App() {
   return (
@@ -206,6 +247,86 @@ export default function App() {
                 </PrivateRoute>
               }
             />
+            <Route
+              path="/listening"
+              element={
+                <PrivateRoute>
+                  <ListeningPractice />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/vocab/quiz"
+              element={
+                <PrivateRoute>
+                  <VocabQuiz />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/vocab/game"
+              element={
+                <PrivateRoute>
+                  <VocabMatch />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/dictionary"
+              element={
+                <PrivateRoute>
+                  <Dictionary />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/placement"
+              element={
+                <PrivateRoute>
+                  <Placement />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/grammar"
+              element={
+                <PrivateRoute>
+                  <Grammar />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/mini-test"
+              element={
+                <PrivateRoute>
+                  <MiniTest />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/daily"
+              element={
+                <PrivateRoute>
+                  <Daily />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/pronunciation"
+              element={
+                <PrivateRoute>
+                  <Pronunciation />
+                </PrivateRoute>
+              }
+            />
+            <Route
+              path="/today"
+              element={
+                <PrivateRoute>
+                  <Today />
+                </PrivateRoute>
+              }
+            />
             <Route 
               path="/tests/:id/room" 
               element={
@@ -255,6 +376,7 @@ export default function App() {
           </Routes>
           </Suspense>
         </main>
+        <AppFooter />
       </div>
     </BrowserRouter>
   );

@@ -11,8 +11,15 @@ export class VocabController {
         return; 
       }
 
-      const { search, level, due } = req.query;
+      const { search, level, due, kind } = req.query;
       const whereClause: any = { userId };
+
+      // Lọc từ đơn / cụm từ: cụm từ = chứa khoảng trắng (không cần migrate schema).
+      if (kind === 'phrase') {
+        whereClause.word = { contains: ' ' };
+      } else if (kind === 'word') {
+        whereClause.NOT = { word: { contains: ' ' } };
+      }
 
       if (search && typeof search === 'string' && search.trim()) {
         const q = search.trim().slice(0, 100);
@@ -112,7 +119,16 @@ export class VocabController {
         { word: 'Budget', meaning: 'Ngân sách' },
         { word: 'Conference', meaning: 'Hội nghị' },
         { word: 'Merger', meaning: 'Sự sáp nhập công ty' },
-        { word: 'Performance', meaning: 'Hiệu suất làm việc' }
+        { word: 'Performance', meaning: 'Hiệu suất làm việc' },
+        // Cụm từ cố định hay gặp trong TOEIC (kind suy từ khoảng trắng, không cần field riêng).
+        { word: 'look forward to', meaning: 'Mong đợi, trông chờ' },
+        { word: 'in charge of', meaning: 'Phụ trách, chịu trách nhiệm' },
+        { word: 'take off', meaning: 'Cất cánh / Bùng nổ (doanh số)' },
+        { word: 'put off', meaning: 'Hoãn lại, trì hoãn' },
+        { word: 'carry out', meaning: 'Thực hiện, tiến hành' },
+        { word: 'come up with', meaning: 'Nghĩ ra (ý tưởng, giải pháp)' },
+        { word: 'take part in', meaning: 'Tham gia vào' },
+        { word: 'run out of', meaning: 'Hết, cạn kiệt (hàng, thời gian)' }
       ];
 
       const existingWords = await prisma.vocabulary.findMany({
@@ -296,4 +312,117 @@ export class VocabController {
       next(error);
     }
   }
+
+  // 7. Ngữ cảnh của từ (Phase 5): câu ví dụ trong kho chung + câu hỏi TOEIC
+  // được admin gắn từ (QuestionWord). Cố ý KHÔNG trả options/correctAnswer
+  // để endpoint này không thành vector cào đáp án (practice đã rate-limit riêng).
+  static async getContextByWord(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      if (!req.user?.id) {
+        res.status(401).json({ status: 'error', message: 'Unauthorized' });
+        return;
+      }
+      const word = typeof req.query.word === 'string' ? req.query.word.trim().slice(0, 100) : '';
+      if (!word) {
+        res.status(400).json({ status: 'error', message: 'Thiếu từ cần tra.' });
+        return;
+      }
+      const ctx = await findWordContext(word);
+      res.status(200).json({ status: 'success', data: { word, ...ctx } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  // 8. Ngữ cảnh của một từ trong sổ tay (check ownership rồi tra như trên).
+  static async getVocabContext(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const userId = req.user?.id;
+      if (!userId) {
+        res.status(401).json({ status: 'error', message: 'Unauthorized' });
+        return;
+      }
+      const vocab = await prisma.vocabulary.findUnique({ where: { id: String(req.params.id) } });
+      if (!vocab || vocab.userId !== userId) {
+        res.status(404).json({ status: 'error', message: 'Không tìm thấy từ vựng.' });
+        return;
+      }
+      const ctx = await findWordContext(vocab.word);
+      res.status(200).json({ status: 'success', data: { word: vocab.word, meaning: vocab.meaning, ...ctx } });
+    } catch (error) {
+      next(error);
+    }
+  }
+}
+
+interface ContextTopicWord {
+  id: string;
+  word: string;
+  meaning: string;
+  example: string | null;
+  topicId: string;
+  topicTitle: string;
+}
+
+interface ContextQuestion {
+  id: string;
+  questionText: string;
+  partNumber: number;
+  explanation: string | null;
+  passageText: string | null;
+  audioUrl: string | null;
+}
+
+/** Tra TopicWord trùng tên (insensitive) rồi qua QuestionWord lấy tối đa 5 câu hỏi chứa từ. */
+async function findWordContext(wordText: string): Promise<{ topicWords: ContextTopicWord[]; questions: ContextQuestion[] }> {
+  const needle = wordText.trim().slice(0, 100);
+  if (!needle) return { topicWords: [], questions: [] };
+  const topicWords = await prisma.topicWord.findMany({
+    where: { word: { equals: needle, mode: 'insensitive' } },
+    include: { topic: { select: { id: true, title: true } } },
+    take: 5,
+  });
+  const questions: ContextQuestion[] = [];
+  if (topicWords.length) {
+    const links = await prisma.questionWord.findMany({
+      where: { wordId: { in: topicWords.map((w) => w.id) } },
+      include: {
+        question: {
+          select: {
+            id: true,
+            questionText: true,
+            partNumber: true,
+            explanation: true,
+            group: { select: { passageText: true, audioUrl: true } },
+          },
+        },
+      },
+      orderBy: { createdAt: 'asc' },
+      take: 20,
+    });
+    const seen = new Set<string>();
+    for (const link of links) {
+      if (seen.has(link.question.id) || seen.size >= 5) continue;
+      seen.add(link.question.id);
+      questions.push({
+        id: link.question.id,
+        questionText: link.question.questionText,
+        partNumber: link.question.partNumber,
+        explanation: link.question.explanation,
+        passageText: link.question.group?.passageText ?? null,
+        audioUrl: link.question.group?.audioUrl ?? null,
+      });
+    }
+  }
+  return {
+    topicWords: topicWords.map((w) => ({
+      id: w.id,
+      word: w.word,
+      meaning: w.meaning,
+      example: w.example,
+      topicId: w.topic.id,
+      topicTitle: w.topic.title,
+    })),
+    questions,
+  };
 }

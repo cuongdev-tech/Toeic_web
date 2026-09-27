@@ -17,12 +17,13 @@ import {
   verifyPassword,
 } from '../utils/auth-tokens';
 import { clearRateLimit } from '../middlewares/rate-limit.middleware';
+import { parseExamDate } from '../utils/exam-plan';
 
 function publicUser(user: { id: string; email: string; fullName: string; role: string; targetScore: number; mustChangePassword: boolean }) {
   return { id: user.id, email: user.email, fullName: user.fullName, role: user.role, targetScore: user.targetScore, mustChangePassword: user.mustChangePassword };
 }
 
-const PROFILE_SELECT = { id: true, email: true, fullName: true, role: true, targetScore: true, createdAt: true } as const;
+const PROFILE_SELECT = { id: true, email: true, fullName: true, role: true, targetScore: true, examDate: true, mustChangePassword: true, createdAt: true } as const;
 
 export const getProfile = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -40,7 +41,7 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
   try {
     const userId = req.user?.id;
     if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
-    const data: { fullName?: string; targetScore?: number } = {};
+    const data: { fullName?: string; targetScore?: number; examDate?: Date | null } = {};
     if (req.body.fullName !== undefined) {
       const fullName = typeof req.body.fullName === 'string' ? req.body.fullName.trim() : '';
       if (fullName.length < 2 || fullName.length > FULLNAME_MAX_LENGTH) { res.status(400).json({ success: false, message: 'Họ tên không hợp lệ.' }); return; }
@@ -52,6 +53,13 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
         res.status(400).json({ success: false, message: 'Mục tiêu phải là số nguyên từ 10 đến 990.' }); return;
       }
       data.targetScore = targetScore;
+    }
+    if (req.body.examDate !== undefined) {
+      const parsed = parseExamDate(req.body.examDate);
+      if (!parsed.ok) {
+        res.status(400).json({ success: false, message: parsed.message }); return;
+      }
+      data.examDate = parsed.date;
     }
     if (!Object.keys(data).length) { res.status(400).json({ success: false, message: 'Không có gì để cập nhật.' }); return; }
     const user = await prisma.user.update({
@@ -196,7 +204,8 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     // 4. Tạo vé thông hành (JWT Token)
     const token = signAccessToken(user.id, user.role);
     const refreshToken = await issueRefreshToken(user.id, req.ip, req.headers['user-agent']);
-    clearRateLimit(req);
+    // Giữ counter IP (chống xen kẽ login đúng để reset brute-force), chỉ xóa bucket email này.
+    clearRateLimit(req, { keepIp: true });
 
     const publicInfo = publicUser(user);
     res.status(200).json({

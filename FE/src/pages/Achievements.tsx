@@ -90,12 +90,15 @@ export default function Achievements() {
 
   return (
     <div className="page page-lg space-y-8">
-      <div>
-        <p className="text-sm font-semibold uppercase tracking-wider text-primary-600">Ghi nhận nỗ lực</p>
-        <h1 className="text-3xl font-bold text-slate-900 mt-1 flex items-center gap-2">
-          <Trophy className="text-primary-600" /> Huy hiệu thành tích
+      <div className="hero hero-sunset">
+        <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
+        <div className="relative">
+        <p className="hero-eyebrow">Cột mốc học tập</p>
+        <h1 className="hero-title">
+          <Trophy className="w-6 h-6" /> Huy hiệu
         </h1>
-        <p className="text-slate-500 mt-1">Đã mở khóa {unlocked}/{achievements.length} huy hiệu — mỗi mốc đều tính từ quá trình học thật của bạn.</p>
+        <p className="hero-sub">Mở được {unlocked}/{achievements.length} huy hiệu, tính từ lúc bạn học thật.</p>
+        </div>
       </div>
 
       <div className="card">
@@ -119,7 +122,7 @@ export default function Achievements() {
             <h2 className="section-label">{category}</h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
               {items.map((a) => {
-                const pct = Math.min(100, Math.round((a.progress / a.target) * 100));
+                const pct = a.target > 0 ? Math.min(100, Math.round((a.progress / a.target) * 100)) : 0;
                 return (
                   <div
                     key={a.id}
@@ -138,7 +141,7 @@ export default function Achievements() {
                         {a.unlocked ? (ICONS[a.icon] ?? <Medal className="w-6 h-6" />) : <Lock className="w-5 h-5" />}
                       </span>
                       <div className="min-w-0">
-                        <p className="font-bold text-slate-900">{a.name}</p>
+                        <p className="font-semibold text-slate-900">{a.name}</p>
                         <p className="text-xs text-slate-500 mt-0.5">{a.description}</p>
                       </div>
                     </div>

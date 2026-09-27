@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { fetchApi } from '../lib/api';
+import { speakEnglish as speak } from '../lib/speech';
 import { BookOpen, Check, ChevronDown, Loader2, Plus, Volume2 } from 'lucide-react';
 
 interface TopicSummary {
@@ -101,10 +102,6 @@ export default function TopicExplorer({ onChanged }: { onChanged: () => void }) 
     }
   };
 
-  const speak = (text: string) => {
-    if ('speechSynthesis' in window) window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
-  };
-
   if (loading) return <div className="p-10 text-center text-slate-500">Đang tải kho từ theo chủ đề...</div>;
 
   if (!topics.length) {
@@ -133,7 +130,7 @@ export default function TopicExplorer({ onChanged }: { onChanged: () => void }) 
                 {done ? <Check className="w-5 h-5" /> : <BookOpen className="w-5 h-5" />}
               </span>
               <span className="flex-1 min-w-0">
-                <span className="block font-bold text-slate-900">{topic.title}</span>
+                <span className="block font-semibold text-slate-900">{topic.title}</span>
                 <span className="block text-xs text-slate-500 mt-0.5 truncate">
                   {topic.description || `${topic.total} từ • ${topic.preview.join(', ')}`}
                 </span>
@@ -167,7 +164,12 @@ export default function TopicExplorer({ onChanged }: { onChanged: () => void }) 
                         <Volume2 className="w-4 h-4" />
                       </button>
                       <div className="flex-1 min-w-0">
-                        <p className="font-bold text-slate-900">{w.word}</p>
+                        <p className="font-semibold text-slate-900 flex items-center gap-2 flex-wrap">
+                          {w.word}
+                          {/\s/.test(String(w.word || '').trim()) && (
+                            <span className="text-[11px] font-medium bg-mint-50 text-mint-700 border border-mint-200 px-2 py-0.5 rounded-full">cụm từ</span>
+                          )}
+                        </p>
                         <p className="text-sm text-slate-600">{w.meaning}</p>
                         {w.example && <p className="text-xs text-slate-400 italic mt-0.5">“{w.example}”</p>}
                       </div>

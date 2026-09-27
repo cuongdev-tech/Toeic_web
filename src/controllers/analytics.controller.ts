@@ -1,7 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma'; 
 import { AttemptStatus } from '@prisma/client';
-import { computeStreak } from '../utils/streak';
+import { blendAccuracy } from '../utils/blended-accuracy';
+import { computeStreak, toVnDayNumber } from '../utils/streak';
 
 export const AnalyticsController = {
   // 1. Thống kê tổng quan (Điểm cao nhất, trung bình, tổng bài thi)
@@ -70,25 +71,32 @@ export const AnalyticsController = {
         return res.status(401).json({ success: false, message: 'Unauthorized' });
       }
 
-      const userAnswers = await prisma.attemptAnswer.findMany({
-        where: {
-          attempt: {
-            userId: userId,
-            status: AttemptStatus.SUBMITTED,
+      const [userAnswers, sessions] = await Promise.all([
+        prisma.attemptAnswer.findMany({
+          where: {
+            attempt: {
+              userId: userId,
+              status: AttemptStatus.SUBMITTED,
+            },
+            isCorrect: { not: null }, 
           },
-          isCorrect: { not: null }, 
-        },
-        include: {
-          question: {
-            select: {
-              partNumber: true,
-              tags: true,
+          include: {
+            question: {
+              select: {
+                partNumber: true,
+                tags: true,
+              },
             },
           },
-        },
-      });
+        }),
+        // Phiên luyện có Part (PRACTICE/LISTENING) để cộng accuracy (trọng số 0.3).
+        prisma.practiceSession.findMany({
+          where: { userId },
+          select: { partNumber: true, total: true, correct: true },
+        }),
+      ]);
 
-      if (userAnswers.length === 0) {
+      if (userAnswers.length === 0 && sessions.length === 0) {
         return res.status(200).json({
           success: true,
           message: 'Chưa có đủ dữ liệu để phân tích.',
@@ -98,6 +106,16 @@ export const AnalyticsController = {
 
       const partStats: Record<number, { correct: number; total: number }> = {};
       const tagStats: Record<string, { correct: number; total: number }> = {};
+      // Phiên luyện gom theo Part (QUIZ/MATCH partNumber null thì không gán Part nào,
+      // nhưng vẫn tính vào totalPracticed ở response).
+      const sessByPart: Record<number, { correct: number; total: number }> = {};
+      for (const s of sessions) {
+        if (s.partNumber === null) continue;
+        const e = sessByPart[s.partNumber] ?? { correct: 0, total: 0 };
+        e.correct += s.correct;
+        e.total += s.total;
+        sessByPart[s.partNumber] = e;
+      }
 
       userAnswers.forEach((ans) => {
         const isCorrect = ans.isCorrect === true;
@@ -131,7 +149,20 @@ export const AnalyticsController = {
         });
       };
 
-      const radarDataByPart = formatForChart(partStats, 'Part');
+      const radarDataByPart = Object.entries(partStats).map(([key, data]) => {
+        // Cộng accuracy phiên luyện cùng Part (trọng số SESSION_WEIGHT),
+        // rawCorrect/rawTotal giữ nguyên số đề thi thật để UI minh bạch.
+        const sess = sessByPart[Number(key)] ?? { correct: 0, total: 0 };
+        const blended = blendAccuracy(data.correct, data.total, sess.correct, sess.total);
+        return {
+          subject: `Part ${key}`,
+          score: blended.percentage,
+          fullMark: 100,
+          rawCorrect: data.correct,
+          rawTotal: data.total,
+          practiceTotal: sess.total,
+        };
+      });
       const radarDataByTag = formatForChart(tagStats);
 
       return res.status(200).json({
@@ -141,6 +172,7 @@ export const AnalyticsController = {
           radarChartByPart: radarDataByPart,
           radarChartByTag: radarDataByTag,
           totalQuestionsAttempted: userAnswers.length,
+          totalPracticed: sessions.reduce((sum, s) => sum + s.total, 0),
         },
       });
 
@@ -290,7 +322,7 @@ export const AnalyticsController = {
         return res.status(401).json({ success: false, message: 'Unauthorized' });
       }
 
-      const [attempts, answers] = await Promise.all([
+      const [attempts, answers, sessionDates] = await Promise.all([
         prisma.testAttempt.findMany({
           where: { userId, status: AttemptStatus.SUBMITTED },
           select: { totalScore: true, submittedAt: true, skillAnalytics: true },
@@ -302,6 +334,7 @@ export const AnalyticsController = {
           orderBy: { attempt: { submittedAt: 'desc' } },
           take: 3000,
         }),
+        prisma.practiceSession.findMany({ where: { userId }, select: { createdAt: true } }),
       ]);
 
       const scores = attempts
@@ -310,11 +343,13 @@ export const AnalyticsController = {
       const best = scores.length ? Math.max(...scores) : 0;
       const now = new Date();
       // Chỉ lượt có submittedAt mới streak (loại submittedAt null để khỏi tạo streak giả bằng now).
+      // Gộp ngày có phiên luyện (streak mở rộng, cùng ngày chỉ tính 1).
       const { longestStreak } = computeStreak(
         attempts
           .filter((a) => a.submittedAt)
           .map((a) => ({ startedAt: a.submittedAt as Date, submittedAt: a.submittedAt, status: 'SUBMITTED' as const })),
         now,
+        sessionDates.map((s) => toVnDayNumber(new Date(s.createdAt))),
       );
 
       // Số câu "đã vững": từng sai nhưng lần gặp gần nhất đúng.

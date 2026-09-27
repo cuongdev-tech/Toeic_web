@@ -2,17 +2,18 @@
 
 /* ==========================================================================
    TOEIC Master — Design tokens (Tailwind v4 @theme)
-   Quy ước vai trò màu:
-   - primary (indigo): khu HỌC VIÊN — CTA, link, badge, focus
-   - admin (slate-950): khu QUẢN TRỊ — nút, banner admin
-   - success / danger / warning / info: màu ngữ nghĩa duy nhất toàn site
+   Tông ấm đồng bộ: kem đào + chàm tím + cam mơ + xanh bạc hà.
+   - primary (indigo/violet): hành động chính, Nghe
+   - accent (cam mơ): nhấn ấm, streak, CTA phụ
+   - mint (xanh lá): Đọc, thành công
+   - admin (slate-950): khu QUẢN TRỊ giữ trầm để phân biệt
    ========================================================================== */
 @theme {
   --font-sans: ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
   --font-reading: ui-serif, Georgia, "Times New Roman", serif;
   --font-mono: ui-monospace, "Cascadia Code", Menlo, Consolas, monospace;
 
-  /* Primary — indigo scale */
+  /* Primary — chàm tím */
   --color-primary-50: #eef2ff;
   --color-primary-100: #e0e7ff;
   --color-primary-200: #c7d2fe;
@@ -25,13 +26,40 @@
   --color-primary-900: #312e81;
   --color-primary-950: #1e1b4b;
 
-  /* Admin — đen */
+  /* Accent — cam mơ ấm */
+  --color-accent-50: #fff7ed;
+  --color-accent-100: #ffedd5;
+  --color-accent-200: #fed7aa;
+  --color-accent-300: #fdba74;
+  --color-accent-400: #fb923c;
+  --color-accent-500: #f97316;
+  --color-accent-600: #ea580c;
+  --color-accent-700: #c2410c;
+
+  /* Mint — xanh bạc hà */
+  --color-mint-50: #ecfdf5;
+  --color-mint-100: #d1fae5;
+  --color-mint-200: #a7f3d0;
+  --color-mint-500: #10b981;
+  --color-mint-600: #059669;
+  --color-mint-700: #047857;
+  --color-mint-800: #065f46;
+
+  /* Rose — hồng đào cho từ vựng / câu sai */
+  --color-rose-soft: #fff1f2;
+  --color-rose-line: #fecdd3;
+
+  /* Sky — xanh da trời cho nghe */
+  --color-sky-soft: #eff6ff;
+  --color-sky-line: #bfdbfe;
+
+  /* Admin — trầm */
   --color-admin-800: #1e293b;
   --color-admin-900: #0f172a;
   --color-admin-950: #020617;
 
-  /* Nền & bề mặt: MỘT nền duy nhất toàn site */
-  --color-background: #f5f7fb;
+  /* Nền & bề mặt: nền kem ấm duy nhất toàn site */
+  --color-background: #fdf6ee;
   --color-surface: #ffffff;
 
   /* Ngữ nghĩa */
@@ -56,7 +84,6 @@
   --color-warning-200: #fde68a;
   --color-warning-300: #fcd34a;
   --color-warning-500: #f59e0b;
-  --color-warning-500: #f59e0b;
   --color-warning-600: #d97706;
   --color-warning-700: #b45309;
   --color-warning-800: #92400e;
@@ -66,7 +93,7 @@
   --color-info-600: #2563eb;
   --color-info-900: #1e3a8a;
 
-  /* Điểm thi: tổng = primary, nghe = info, đọc = success */
+  /* Điểm thi: tổng = primary, nghe = info, đọc = mint */
   --color-score-listening: #2563eb;
   --color-score-listening-soft: #eff6ff;
   --color-score-listening-ink: #1e3a8a;
@@ -75,13 +102,13 @@
   --color-score-reading-ink: #064e3b;
 
   /* Bo góc chuẩn: card > inner > input */
-  --radius-card: 1rem;
-  --radius-inner: 0.75rem;
-  --radius-input: 0.625rem;
+  --radius-card: 1.1rem;
+  --radius-inner: 0.8rem;
+  --radius-input: 0.65rem;
 
-  /* Bóng đổ chuẩn */
-  --shadow-card: 0 1px 2px rgb(15 23 42 / 0.06);
-  --shadow-card-hover: 0 12px 32px rgb(79 70 229 / 0.14);
+  /* Bóng đổ chuẩn — ấm hơn */
+  --shadow-card: 0 1px 2px rgb(120 72 20 / 0.07), 0 6px 20px rgb(120 72 20 / 0.05);
+  --shadow-card-hover: 0 14px 36px rgb(79 70 229 / 0.16);
 }
 
 :root {
@@ -99,43 +126,45 @@ body {
   font-family: var(--font-sans);
   color: var(--color-slate-900);
   background:
-    radial-gradient(circle at 8% 0%, rgb(79 70 229 / 0.11), transparent 28rem),
-    radial-gradient(circle at 92% 10%, rgb(245 158 11 / 0.08), transparent 24rem),
-    var(--color-background);
+    radial-gradient(circle at 6% -2%, rgb(99 102 241 / 0.16), transparent 30rem),
+    radial-gradient(circle at 94% 4%, rgb(249 115 22 / 0.15), transparent 26rem),
+    radial-gradient(circle at 50% 110%, rgb(16 185 129 / 0.10), transparent 32rem),
+    linear-gradient(180deg, #fffaf3 0%, var(--color-background) 30rem);
+  background-attachment: fixed;
 }
 
 button, a, input, select, textarea { -webkit-tap-highlight-color: transparent; }
 
 button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
-  outline: 3px solid rgb(79 70 229 / 0.28);
+  outline: 3px solid rgb(79 70 229 / 0.30);
   outline-offset: 2px;
 }
 
-::selection { background: var(--color-primary-900); color: white; }
+::selection { background: var(--color-primary-600); color: white; }
 
 ::-webkit-scrollbar { width: 10px; }
-::-webkit-scrollbar-track { background: #eef1f7; }
-::-webkit-scrollbar-thumb { background: #c7cedd; border-radius: 999px; border: 3px solid #eef1f7; }
-::-webkit-scrollbar-thumb:hover { background: #aab4c8; }
+::-webkit-scrollbar-track { background: #f7ecdd; }
+::-webkit-scrollbar-thumb { background: #d9c6ae; border-radius: 999px; border: 3px solid #f7ecdd; }
+::-webkit-scrollbar-thumb:hover { background: #c2a983; }
 
 /* ==========================================================================
    Component classes dùng chung (@layer components)
-   Utilities Tailwind viết sau sẽ override khi cần (p-8, w-full, pl-10…)
    ========================================================================== */
 @utility btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  font-weight: 500;
+  font-weight: 600;
   border-radius: var(--radius-inner);
-  transition-property: color, background-color, border-color;
-  transition-duration: 150ms;
+  transition-property: transform, color, background-color, border-color, box-shadow;
+  transition-duration: 160ms;
   user-select: none;
   &:disabled {
     opacity: 0.5;
     cursor: not-allowed;
   }
+  &:active:not(:disabled) { transform: translateY(1px) scale(0.99); }
 }
 
 @layer components {
@@ -146,43 +175,114 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
   .page-lg { @apply max-w-5xl; }
   .page-xl { @apply max-w-7xl; }
 
-  /* Thẻ card chuẩn */
-  .card { @apply bg-surface border border-slate-200 rounded-card shadow-card p-6; }
+  /* Thẻ card chuẩn — trắng ấm, viền kem */
+  .card {
+    @apply bg-surface border rounded-card p-6;
+    border-color: #f0e2cf;
+    box-shadow: var(--shadow-card);
+  }
 
-  /* Nhãn section in hoa */
-  .section-label { @apply text-xs font-bold uppercase tracking-wider text-slate-500; }
+  /* Card có dải màu trên cùng */
+  .card-accent { position: relative; overflow: hidden; }
+  .card-accent::before {
+    content: "";
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 5px;
+    background: linear-gradient(90deg, var(--color-primary-500), var(--color-accent-400), var(--color-mint-500));
+  }
+
+  /* Card nền tint theo chủ đề */
+  .card-lavender { background: linear-gradient(180deg, #f2f1ff 0%, #ffffff 70%); border-color: #ddd8fd; }
+  .card-peach { background: linear-gradient(180deg, #fff4e6 0%, #ffffff 72%); border-color: #f6d9b8; }
+  .card-mint { background: linear-gradient(180deg, #e9faf2 0%, #ffffff 72%); border-color: #b8e8cf; }
+  .card-sky { background: linear-gradient(180deg, #e9f2ff 0%, #ffffff 72%); border-color: #bcd6fb; }
+  .card-rose { background: linear-gradient(180deg, #ffeef0 0%, #ffffff 72%); border-color: #f6c2c9; }
+
+  /* Nhãn section — nhẹ, chữ thường */
+  .section-label { @apply text-[13px] font-semibold tracking-normal text-slate-500; }
 
   /* Badge pill */
   .badge { @apply inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap; }
 
-  /* Nút bấm */
-  .btn-primary {
-    @apply btn bg-primary-600 text-white shadow-sm px-4 py-2.5 text-sm;
+  /* Hero banner dùng cho đầu mỗi trang — bo lớn, chữ trắng */
+  .hero {
+    @apply relative overflow-hidden rounded-card px-6 py-8 sm:px-10 text-white;
+    box-shadow: 0 18px 44px rgb(30 27 75 / 0.22);
   }
-  .btn-primary:hover { background: var(--color-primary-700); }
+  .hero-indigo { background: linear-gradient(120deg, #312e81 0%, #4f46e5 48%, #7c3aed 100%); }
+  .hero-sunset { background: linear-gradient(120deg, #7c2d12 0%, #ea580c 45%, #f59e0b 100%); }
+  .hero-mint { background: linear-gradient(120deg, #064e3b 0%, #059669 55%, #34d399 100%); }
+  .hero-sky { background: linear-gradient(120deg, #172554 0%, #2563eb 55%, #38bdf8 100%); }
+  .hero-rose { background: linear-gradient(120deg, #4c0519 0%, #e11d48 55%, #fb7185 100%); }
+  .hero-plum { background: linear-gradient(120deg, #3b0764 0%, #7e22ce 55%, #ec4899 100%); }
+  .hero-dark { background: linear-gradient(120deg, #020617 0%, #1e293b 60%, #4338ca 130%); }
+  .hero-ring {
+    position: absolute; border-radius: 9999px; pointer-events: none;
+    border-style: solid;
+  }
+  /* Chữ trong hero — nhẹ, câu thường, không in hoa đậm */
+  .hero-eyebrow { @apply text-[13px] font-medium text-white/70; letter-spacing: 0; text-transform: none; }
+  .hero-title { @apply text-2xl sm:text-[1.7rem] font-semibold tracking-normal mt-1 flex items-center gap-2; }
+  .hero-sub { @apply text-sm mt-1.5 text-white/80 font-normal leading-6; }
+
+  /* Nút bấm — gradient + bóng */
+  .btn-primary {
+    @apply btn text-white shadow-sm px-4 py-2.5 text-sm;
+    background: linear-gradient(135deg, var(--color-primary-600), #7c3aed);
+    box-shadow: 0 8px 20px rgb(79 70 229 / 0.32);
+  }
+  .btn-primary:hover { filter: brightness(1.07); box-shadow: 0 10px 24px rgb(79 70 229 / 0.38); }
+  .btn-warm {
+    @apply btn text-white shadow-sm px-4 py-2.5 text-sm;
+    background: linear-gradient(135deg, var(--color-accent-600), var(--color-warning-500));
+    box-shadow: 0 8px 20px rgb(234 88 12 / 0.32);
+  }
+  .btn-warm:hover { filter: brightness(1.06); }
+  .btn-mint {
+    @apply btn text-white shadow-sm px-4 py-2.5 text-sm;
+    background: linear-gradient(135deg, var(--color-mint-600), #14b8a6);
+    box-shadow: 0 8px 20px rgb(5 150 105 / 0.30);
+  }
+  .btn-mint:hover { filter: brightness(1.06); }
   .btn-admin {
     @apply btn bg-admin-950 text-white shadow-sm px-4 py-2.5 text-sm;
   }
   .btn-admin:hover { background: var(--color-admin-800); }
   .btn-secondary {
-    @apply btn bg-slate-100 text-slate-700 px-4 py-2.5 text-sm;
+    @apply btn px-4 py-2.5 text-sm;
+    background: #fff7ec;
+    color: #57534e;
+    border: 1px solid #ead9c2;
   }
-  .btn-secondary:hover { background: var(--color-slate-200); }
+  .btn-secondary:hover { background: #ffefdb; border-color: #dfc19c; }
   .btn-success {
-    @apply btn bg-success-600 text-white shadow-sm px-4 py-2.5 text-sm;
+    @apply btn text-white shadow-sm px-4 py-2.5 text-sm;
+    background: linear-gradient(135deg, var(--color-success-600), #14b8a6);
   }
-  .btn-success:hover { background: var(--color-success-700); }
+  .btn-success:hover { filter: brightness(1.06); }
   .btn-danger {
-    @apply btn bg-danger-600 text-white shadow-sm px-4 py-2.5 text-sm;
+    @apply btn text-white shadow-sm px-4 py-2.5 text-sm;
+    background: linear-gradient(135deg, var(--color-danger-600), #f43f5e);
   }
-  .btn-danger:hover { background: var(--color-danger-700); }
+  .btn-danger:hover { filter: brightness(1.06); }
 
-  /* Ô nhập liệu — MỘT kiểu duy nhất (nền tint để nổi trên card trắng) */
+  /* Ô nhập liệu — nền kem để nổi trên card trắng */
   .input {
-    @apply w-full bg-slate-50 border border-slate-200 rounded-input px-3 py-2.5
+    @apply w-full rounded-input px-3 py-2.5
       text-sm text-slate-900 placeholder:text-slate-400 outline-none transition-colors;
+    background: #fffdf8;
+    border: 1px solid #e7d6bd;
   }
-  .input:focus { border-color: var(--color-primary-600); box-shadow: 0 0 0 3px rgb(79 70 229 / 0.15); }
+  .input:focus { border-color: var(--color-primary-500); box-shadow: 0 0 0 3px rgb(79 70 229 / 0.16); background: #fff; }
+
+  /* Thẻ stat gradient */
+  .stat-gradient { @apply rounded-card p-5 text-white relative overflow-hidden; box-shadow: 0 12px 28px rgb(30 27 75 / 0.18); }
+  .stat-indigo { background: linear-gradient(135deg, #4338ca, #7c3aed); }
+  .stat-orange { background: linear-gradient(135deg, #c2410c, #f59e0b); }
+  .stat-teal { background: linear-gradient(135deg, #047857, #14b8a6); }
+  .stat-blue { background: linear-gradient(135deg, #1d4ed8, #38bdf8); }
+  .stat-rose { background: linear-gradient(135deg, #be123c, #fb7185); }
 
   /* Flashcard 3D — perspective ở khung ngoài, xoay ở lớp inner */
   .flashcard { perspective: 1200px; cursor: pointer; }
@@ -212,4 +312,33 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 /* Tôn trọng người dùng giảm chuyển động: tắt lật mượt */
 @media (prefers-reduced-motion: reduce) {
   .flashcard-inner { transition: none; }
+}
+
+/* Print progress report ("In bao cao" button -> window.print -> save as PDF).
+   Hide nav, buttons, inputs and fixed toolbars; keep content + SVG charts. */
+@media print {
+  nav,
+  button,
+  select,
+  input,
+  textarea,
+  audio,
+  video,
+  .fixed {
+    display: none !important;
+  }
+  body {
+    background: #fff;
+  }
+  main {
+    display: block;
+  }
+  .page {
+    max-width: 100%;
+    padding: 0;
+  }
+  .card {
+    box-shadow: none;
+    break-inside: avoid;
+  }
 }

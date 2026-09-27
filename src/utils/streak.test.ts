@@ -1,6 +1,6 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { computeStreak, toVnDayKey } from './streak';
+import { computeStreak, toVnDayKey, toVnDayNumber } from './streak';
 
 // Dùng giờ VN tường minh (+07:00) để test không phụ thuộc múi giờ server.
 const at = (iso: string) => ({ startedAt: new Date(iso), submittedAt: new Date(iso) });
@@ -67,5 +67,30 @@ describe('computeStreak', () => {
   it('toVnDayKey cố định theo lịch VN quanh nửa đêm', () => {
     assert.equal(toVnDayKey(new Date('2026-09-07T00:05:00+07:00')), '2026-09-07');
     assert.equal(toVnDayKey(new Date('2026-09-06T23:55:00+07:00')), '2026-09-06');
+  });
+
+  // Đợt A: ngày có phiên luyện giữ streak dù không nộp bài.
+  const dayNum = (iso: string) => toVnDayNumber(new Date(iso));
+
+  it('chỉ luyện từ (không nộp bài) vẫn giữ streak', () => {
+    const res = computeStreak([], NOW, [dayNum('2026-09-07T20:00:00+07:00'), dayNum('2026-09-06T20:00:00+07:00')]);
+    assert.equal(res.todayDone, true);
+    assert.equal(res.currentStreak, 2);
+    assert.equal(res.longestStreak, 2);
+  });
+
+  it('cùng ngày nộp+luyện chỉ tính 1 ngày', () => {
+    const res = computeStreak(
+      [at('2026-09-07T08:00:00+07:00')],
+      NOW,
+      [dayNum('2026-09-07T20:00:00+07:00')],
+    );
+    assert.equal(res.currentStreak, 1);
+    assert.equal(res.longestStreak, 1);
+  });
+
+  it('ngày luyện tương lai và số rác bị loại', () => {
+    const res = computeStreak([], NOW, [dayNum('2026-12-01T10:00:00+07:00'), NaN, 1.5]);
+    assert.deepEqual(res, { currentStreak: 0, longestStreak: 0, todayDone: false });
   });
 });

@@ -1,6 +1,9 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
+import { blendAccuracy } from '../utils/blended-accuracy';
+import { computeExamNumbers, toExamDateInputValue } from '../utils/exam-plan';
 import { computeStreak, toVnDayKey, toVnDayNumber } from '../utils/streak';
+import { levelForXp, vnWeekRange, xpFromCounts, XP_PRACTICE_SESSION, XP_SUBMIT_TEST } from '../utils/xp';
 
 /** 7 ngày gần nhất (lịch VN): mỗi ngày là nửa-khoảng [00:00, 24:00) giờ VN, tính từ instant UTC. */
 function vnLast7Days(now: Date): { key: string; start: Date; end: Date }[] {
@@ -18,7 +21,7 @@ export const DashboardController = {
       const userId = req.user?.id;
       if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized' });
 
-      const [recentAttempts, inProgress, submittedAttempts, correctCount, answeredCount, skippedCount, me] = await Promise.all([
+      const [recentAttempts, inProgress, submittedAttempts, correctCount, answeredCount, skippedCount, me, dueVocabCount, sessionDates, sessionCount] = await Promise.all([
         prisma.testAttempt.findMany({
           where: { userId },
           include: { test: { select: { id: true, title: true, duration: true } } },
@@ -47,7 +50,13 @@ export const DashboardController = {
         prisma.attemptAnswer.count({
           where: { attempt: { userId, status: 'SUBMITTED' }, selectedOption: null },
         }),
-        prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true } }),
+        prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, targetScore: true, examDate: true } }),
+        // Từ đến hạn ôn hôm nay (tử số cho task lộ trình ngày thi)
+        prisma.vocabulary.count({ where: { userId, nextReviewDate: { lte: new Date() } } }),
+        // Ngày có phiên luyện (streak mở rộng: nộp bài HOẶC luyện đều giữ streak)
+        prisma.practiceSession.findMany({ where: { userId }, select: { createdAt: true } }),
+        // Tổng số phiên luyện (quy XP tích lũy, không cần bảng mới)
+        prisma.practiceSession.count({ where: { userId } }),
       ]);
 
       // Điểm null (đề không có câu) bị loại khỏi trung bình/cao nhất thay vì kéo về 0
@@ -56,19 +65,28 @@ export const DashboardController = {
         .filter((attempt) => attempt.submittedAt)
         .map((attempt) => ({ startedAt: attempt.startedAt, submittedAt: attempt.submittedAt as Date }));
       const now = new Date();
+      // Chấm tròn tính cả ngày luyện (practice session) để khớp todayDone/streak;
+      // trước đây chỉ đếm nộp bài nên luyện-không-thi hiện dots trống dù đã giữ lửa.
+      const activeDays = new Set<number>([
+        ...submittedDates.map((attempt) => toVnDayNumber(new Date(attempt.submittedAt))),
+        ...sessionDates.map((s) => toVnDayNumber(new Date(s.createdAt))),
+      ]);
       const last7Days = vnLast7Days(now).map(({ key, start, end }) => ({
         date: key,
         count: submittedDates.filter((attempt) => attempt.submittedAt >= start && attempt.submittedAt < end).length,
+        done: activeDays.has(toVnDayNumber(start)),
       }));
 
       // ---- Chuỗi ngày học liên tục (Streak, logic dùng chung với trang Huy hiệu) ----
+      // Gộp ngày nộp bài + ngày có phiên luyện (cùng ngày chỉ tính 1).
       const { currentStreak, longestStreak, todayDone } = computeStreak(
         submittedDates.map((a) => ({ ...a, status: 'SUBMITTED' as const })),
         now,
+        sessionDates.map((s) => toVnDayNumber(new Date(s.createdAt))),
       );
 
       // 7 chấm tròn cho UI (6 ngày trước + hôm nay), khớp weeklyProgress.
-      const weekDots = last7Days.map((d) => ({ date: d.date, done: d.count > 0 }));
+      const weekDots = last7Days.map((d) => ({ date: d.date, done: d.done }));
 
       // ---- Bảng xếp hạng mini (Top 5 toàn site) ----
       // Xếp theo điểm cao nhất, phụ theo số bài đã nộp. Chỉ tính học viên STUDENT.
@@ -107,6 +125,44 @@ export const DashboardController = {
       `;
       const currentRank = submittedAttempts.length ? Number(rankRows[0]?.rank ?? 1) : null;
 
+      // ---- XP + cấp độ + BXH tuần (tính từ dữ liệu sẵn có, không bảng mới) ----
+      const week = vnWeekRange(now);
+      type WeekRow = { userId: string; fullName: string; tests: number; sessions: number };
+      const [weekTests, weekSessions] = await Promise.all([
+        prisma.$queryRaw<Array<{ userId: string; fullName: string; tests: number }>>`
+          SELECT u."id" AS "userId", u."fullName" AS "fullName", COUNT(a."id")::int AS "tests"
+          FROM "users" u
+          JOIN "test_attempts" a ON a."userId" = u."id"
+          WHERE a."status" = 'SUBMITTED' AND a."submittedAt" >= ${week.start} AND a."submittedAt" < ${week.end}
+            AND u."role" = 'STUDENT' AND u."isActive" = true
+          GROUP BY u."id", u."fullName";`,
+        prisma.$queryRaw<Array<{ userId: string; fullName: string; sessions: number }>>`
+          SELECT u."id" AS "userId", u."fullName" AS "fullName", COUNT(s."id")::int AS "sessions"
+          FROM "users" u
+          JOIN "practice_sessions" s ON s."userId" = u."id"
+          WHERE s."createdAt" >= ${week.start} AND s."createdAt" < ${week.end}
+            AND u."role" = 'STUDENT' AND u."isActive" = true
+          GROUP BY u."id", u."fullName";`,
+      ]);
+      const weekMap = new Map<string, WeekRow>();
+      for (const r of weekTests) {
+        weekMap.set(r.userId, { userId: r.userId, fullName: r.fullName, tests: Number(r.tests) || 0, sessions: 0 });
+      }
+      for (const r of weekSessions) {
+        const e = weekMap.get(r.userId) ?? { userId: r.userId, fullName: r.fullName, tests: 0, sessions: 0 };
+        e.sessions = Number(r.sessions) || 0;
+        weekMap.set(r.userId, e);
+      }
+      const weeklyBoard = [...weekMap.values()]
+        .map((e) => ({ ...e, weekXp: e.tests * XP_SUBMIT_TEST + e.sessions * XP_PRACTICE_SESSION }))
+        .sort((a, b) => b.weekXp - a.weekXp || b.tests - a.tests)
+        .slice(0, 10)
+        .map((e, i) => ({ ...e, rank: i + 1, isMe: e.userId === userId }));
+      const myWeekXp = weeklyBoard.find((e) => e.isMe)?.weekXp ?? 0;
+      const myWeekRank = myWeekXp > 0 ? weeklyBoard.findIndex((e) => e.isMe) + 1 || null : null;
+      const totalXp = xpFromCounts(submittedAttempts.length, sessionCount);
+      const xp = { total: totalXp, week: myWeekXp, ...levelForXp(totalXp) };
+
       const totalCorrectAnswers = correctCount;
       const totalAnswered = answeredCount;
       const accuracy = totalAnswered ? Math.round((totalCorrectAnswers / totalAnswered) * 100) : 0;
@@ -116,7 +172,7 @@ export const DashboardController = {
       // Mỗi câu chỉ tính 1 lần (kết quả gần nhất — dedup), accuracy có decay recency:
       // đáp án mới trọng số cao hơn để Part mới sa sút không bị lịch sử cũ kéo lên.
       // Đề gợi ý: đề PUBLISHED có nhiều câu thuộc Part đó nhất, ưu tiên đề chưa làm.
-      const [planAnswers, planLinks, myWords, topicWords, attachments, doneTestIds] = await Promise.all([
+      const [planAnswers, planLinks, myWords, topicWords, attachments, doneTestIds, sessionRows] = await Promise.all([
         prisma.attemptAnswer.findMany({
           where: { attempt: { userId, status: 'SUBMITTED', submittedAt: { not: null } }, isCorrect: { not: null } },
           include: {
@@ -146,6 +202,11 @@ export const DashboardController = {
           where: { userId, status: 'SUBMITTED' },
           select: { testId: true },
           distinct: ['testId'],
+        }),
+        // Phiên luyện có Part để cộng accuracy studyPlan (trọng số SESSION_WEIGHT).
+        prisma.practiceSession.findMany({
+          where: { userId, partNumber: { not: null } },
+          select: { partNumber: true, total: true, correct: true },
         }),
       ]);
       const doneSet = new Set(doneTestIds.map((r) => r.testId));
@@ -230,6 +291,15 @@ export const DashboardController = {
       };
 
       const MIN_ANSWERED_PER_PART = 3;
+      // Phiên luyện gom theo Part để cộng vào accuracy (cùng trọng số với analytics).
+      const sessByPart = new Map<number, { correct: number; total: number }>();
+      for (const s of sessionRows) {
+        if (s.partNumber === null) continue;
+        const e = sessByPart.get(s.partNumber) ?? { correct: 0, total: 0 };
+        e.correct += s.correct;
+        e.total += s.total;
+        sessByPart.set(s.partNumber, e);
+      }
       const studyPlan = [...partStats.entries()]
         .filter(([, stat]) => stat.total >= MIN_ANSWERED_PER_PART)
         .map(([partNumber, stat]) => {
@@ -252,12 +322,15 @@ export const DashboardController = {
           };
           // Ưu tiên đề chưa làm (giữ động lực), hết đề mới gợi ý đề đã làm tốt nhất.
           recommendedTest = pickBest(true) ?? pickBest(false);
-          const weightedAccuracy = stat.wTotal > 0 ? Math.round((stat.wCorrect / stat.wTotal) * 100) : 0;
+          // Accuracy decay theo recency + cộng phiên luyện (trọng số SESSION_WEIGHT).
+          const sess = sessByPart.get(partNumber) ?? { correct: 0, total: 0 };
+          const blended = blendAccuracy(stat.wCorrect, stat.wTotal, sess.correct, sess.total);
           return {
             partNumber,
-            accuracy: weightedAccuracy,
+            accuracy: blended.percentage,
             answered: stat.total,
             correct: stat.correct,
+            practiced: sess.total,
             unresolvedMistakes: unresolvedByPart.get(partNumber) ?? 0,
             recommendedTest,
             suggestedTopic: suggestTopic(partNumber),
@@ -265,6 +338,64 @@ export const DashboardController = {
         })
         .sort((a, b) => a.accuracy - b.accuracy)
         .slice(0, 3);
+
+      // ---- Lộ trình theo ngày thi (Phase 4, chỉ hiển thị) ----
+      // Tái dùng studyPlan (Part yếu + đề gợi ý) + dueVocabCount + câu sai chưa vững.
+      // Không thêm query nặng: mọi số liệu đã có sẵn ở trên.
+      const examDate = me?.examDate ?? null;
+      const examTarget = me?.targetScore ?? 700;
+      const examNumbers = computeExamNumbers(examDate, examTarget, myBest, now);
+      const unresolvedTotal = studyPlan.reduce((sum, item) => sum + item.unresolvedMistakes, 0);
+      const weakest = studyPlan[0];
+      type ExamTask = { id: string; title: string; detail: string; to: string; cta: string };
+      const examTasks: ExamTask[] = [];
+      if (examDate) {
+        if (weakest) {
+          examTasks.push({
+            id: 'weak-part',
+            title: `Luyện Part ${weakest.partNumber} — Part yếu nhất`,
+            detail: `Đúng ${weakest.correct}/${weakest.answered} (${weakest.accuracy}%)` +
+              (weakest.unresolvedMistakes > 0 ? ` • ${weakest.unresolvedMistakes} câu cần ôn` : ''),
+            to: weakest.recommendedTest ? `/tests/${weakest.recommendedTest.id}/room` : '/practice',
+            cta: weakest.recommendedTest ? 'Vào đề gợi ý' : 'Luyện Part',
+          });
+        } else {
+          examTasks.push({
+            id: 'first-test',
+            title: 'Làm 1 đề để đo trình độ',
+            detail: 'Xong 1 bài, hệ thống sẽ chia việc theo điểm yếu của bạn',
+            to: '/tests',
+            cta: 'Chọn đề',
+          });
+        }
+        if (dueVocabCount > 0) {
+          examTasks.push({
+            id: 'due-vocab',
+            title: `Ôn ${dueVocabCount} từ đến hạn`,
+            detail: `Chỉ tiêu hôm nay: ${examNumbers.dailyVocabs} từ`,
+            to: '/vocab',
+            cta: 'Ôn từ',
+          });
+        }
+        if (unresolvedTotal > 0) {
+          examTasks.push({
+            id: 'mistakes',
+            title: `Ôn ${unresolvedTotal} câu sai chưa vững`,
+            detail: `Chỉ tiêu hôm nay: ${examNumbers.dailyQuestions} câu`,
+            to: '/mistakes',
+            cta: 'Ôn câu sai',
+          });
+        }
+      }
+      const examPlan = {
+        examDate: examDate ? toExamDateInputValue(new Date(examDate)) : null,
+        targetScore: examTarget,
+        bestScore: myBest,
+        ...examNumbers,
+        dueVocabCount,
+        unresolvedTotal,
+        tasks: examTasks,
+      };
 
       return res.json({
         success: true,
@@ -280,15 +411,20 @@ export const DashboardController = {
           streak: { currentStreak, longestStreak, todayDone, weekDots },
           leaderboard,
           currentRank,
+          xp,
+          weeklyBoard,
+          myWeekRank,
           studyPlan,
+          examPlan,
           me: me ?? { id: userId, fullName: 'Bạn' },
           recentAttempts,
           inProgress,
           weeklyProgress: last7Days,
-          // Thống nhất submittedAt cho chart lịch sử (startedAt là lúc mở đề, không phải lúc tính điểm).
+          // Thống nhất submittedAt cho chart lịch sử; loại điểm null (đề 0 câu)
+          // để khỏi vẽ thành 0 điểm oan.
           scoreHistory: submittedAttempts
-            .filter((attempt) => attempt.submittedAt)
-            .map((attempt) => ({ date: attempt.submittedAt as Date, score: attempt.totalScore || 0 })),
+            .filter((attempt) => attempt.submittedAt && typeof attempt.totalScore === 'number')
+            .map((attempt) => ({ date: attempt.submittedAt as Date, score: attempt.totalScore as number })),
         },
       });
     } catch (error: any) {

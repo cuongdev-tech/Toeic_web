@@ -50,6 +50,29 @@ export default function Tests() {
     return () => clearTimeout(timer);
   }, [search]);
 
+  // Onboarding 1 lần: chưa từng nộp bài thì sang /placement (test đầu vào đo trình độ).
+  // Chỉ check khi chưa có cờ local để không spam API; lỗi thì bỏ qua, ở lại trang đề.
+  useEffect(() => {
+    let flagged = false;
+    try {
+      flagged = !!localStorage.getItem('toeic-onboarded');
+    } catch { /* bỏ qua */ }
+    if (flagged) return;
+    let cancelled = false;
+    fetchApi('/tests/attempts/my-history?limit=1')
+      .then((res) => {
+        if (cancelled) return;
+        try {
+          localStorage.setItem('toeic-onboarded', '1');
+        } catch { /* bỏ qua */ }
+        if ((res.data?.pagination?.total ?? 0) === 0) navigate('/placement');
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [navigate]);
+
   useEffect(() => {
     let cancelled = false;
     const loadTests = async (isFirst: boolean) => {
@@ -70,8 +93,11 @@ export default function Tests() {
           // Tương thích BE cũ (trả mảng trần) lẫn BE mới (tests + pagination).
           const list = res.data?.tests ?? res.data ?? [];
           setTests(Array.isArray(list) ? list : []);
-          if (res.data?.pagination) setPagination(res.data.pagination);
-          else setPagination({ page: 1, limit: list.length, total: list.length, totalPages: 1 });
+          if (res.data?.pagination) {
+            setPagination(res.data.pagination);
+            // BE clamp safePage khi bộ lọc co lại → đồng bộ page local (ổn định, không loop).
+            if (res.data.pagination.page !== page) setPage(res.data.pagination.page);
+          } else setPagination({ page: 1, limit: list.length, total: list.length, totalPages: 1 });
         }
       } catch (err: any) {
         if (cancelled) return;
@@ -108,13 +134,14 @@ export default function Tests() {
   return (
     <div className="min-h-screen px-4 py-8 sm:px-6 sm:py-12 lg:px-8">
       <div className="max-w-7xl mx-auto">
-        <div className="relative mb-6 overflow-hidden rounded-card bg-admin-950 px-6 py-8 text-white shadow-xl shadow-primary-200/40 sm:px-10 sm:py-10">
-          <div className="absolute -right-16 -top-24 h-64 w-64 rounded-full border-[28px] border-primary-400/20" />
+        <div className="hero hero-indigo mb-6">
+          <div className="hero-ring -right-16 -top-24 h-64 w-64 border-[28px] border-white/10" />
+          <div className="hero-ring -left-8 -bottom-20 h-48 w-48 border-[22px] border-amber-300/25" />
           <div className="relative max-w-2xl">
-          <p className="mb-3 text-xs font-bold uppercase tracking-[0.2em] text-warning-300">Luyện tập có chủ đích</p>
-          <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Thư viện đề thi TOEIC</h1>
-          <p className="mt-3 max-w-2xl text-base leading-7 text-slate-300 sm:text-lg">
-            Khám phá các đề thi đa dạng, được biên soạn theo chuẩn cấu trúc mới nhất giúp bạn tự tin đạt điểm cao.
+          <p className="hero-eyebrow mb-2">Đề thi thử</p>
+          <h1 className="hero-title !text-3xl">Chọn đề để làm</h1>
+          <p className="hero-sub !text-base">
+            Đề nào cũng bấm giờ, chấm điểm và chữa chi tiết. Rảnh 30 phút thì làm đề ngắn, cuối tuần làm đề dài.
           </p>
           </div>
         </div>
@@ -178,7 +205,7 @@ export default function Tests() {
             <div className="w-16 h-16 bg-slate-100 rounded-full flex items-center justify-center mx-auto mb-4">
               <FileText className="w-8 h-8 text-slate-400" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Không tìm thấy đề thi</h3>
+            <h3 className="text-xl font-semibold text-slate-900 mb-2">Không tìm thấy đề thi</h3>
             <p className="text-slate-500 max-w-sm mx-auto">
               {debouncedSearch || attempted !== 'all'
                 ? 'Thử từ khóa khác hoặc đổi bộ lọc trạng thái.'
@@ -196,7 +223,7 @@ export default function Tests() {
                 return (
                   <div
                     key={test.id}
-                    className="card group flex h-full flex-col p-6 transition-all hover:-translate-y-1 hover:border-primary-200 hover:shadow-card-hover"
+                    className="card card-accent group flex h-full flex-col p-6 transition-all hover:-translate-y-1 hover:shadow-card-hover"
                   >
                     <div className="flex-1">
                       <div className="flex items-center justify-between gap-2 mb-4">
@@ -215,7 +242,7 @@ export default function Tests() {
                           </span>
                         ) : (
                           <span className="badge border border-warning-200 bg-warning-50 text-warning-700">
-                            Mock Test
+                            Đề luyện
                           </span>
                         )}
                         <div className="flex items-center text-slate-500 text-sm font-medium whitespace-nowrap">
@@ -224,7 +251,7 @@ export default function Tests() {
                         </div>
                       </div>
 
-                      <h3 className="text-xl font-bold text-slate-900 mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
+                      <h3 className="text-xl font-semibold text-slate-900 mb-2 group-hover:text-primary-600 transition-colors line-clamp-2">
                         {test.title}
                       </h3>
 
@@ -244,7 +271,7 @@ export default function Tests() {
                             <ListChecks className="w-3.5 h-3.5" /> {test.questionCount} câu
                           </span>
                         )}
-                        {done && (
+                        {done && typeof test.bestScore === 'number' && test.bestScore > 0 && (
                           <span className="badge bg-primary-50 text-primary-700">
                             Cao nhất: {test.bestScore}/990
                           </span>

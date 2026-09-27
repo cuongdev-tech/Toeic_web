@@ -6,6 +6,7 @@ import {
   Award,
   BarChart3,
   BookOpen,
+  Calendar,
   CheckCircle2,
   Clock,
   Compass,
@@ -14,11 +15,14 @@ import {
   Loader2,
   Medal,
   Play,
+  Star,
   Target,
   Trophy,
   X,
 } from 'lucide-react';
 import { fetchApi } from '../lib/api';
+import { PART_NAMES, isListeningPart } from '../lib/parts';
+import { isoToInput, vnTodayInput, formatVnDate, formatVnDateTime } from '../lib/vn-date';
 import ChartLoading from '../components/ChartLoading';
 
 // Recharts chỉ tải khi biểu đồ điểm thực sự render.
@@ -38,14 +42,57 @@ interface LeaderboardEntry {
   isMe: boolean;
 }
 
+interface WeekEntry {
+  rank: number;
+  userId: string;
+  fullName: string;
+  tests: number;
+  sessions: number;
+  weekXp: number;
+  isMe: boolean;
+}
+
+interface XpInfo {
+  total: number;
+  week: number;
+  level: number;
+  currentBase: number;
+  nextBase: number;
+  progress: number;
+}
+
 interface StudyPlanItem {
   partNumber: number;
   accuracy: number;
   answered: number;
   correct: number;
+  practiced: number;
   unresolvedMistakes: number;
   recommendedTest: { id: string; title: string; duration: number; partCount: number } | null;
   suggestedTopic: { id: string; title: string; remaining: number } | null;
+}
+
+interface ExamTask {
+  id: string;
+  title: string;
+  detail: string;
+  to: string;
+  cta: string;
+}
+
+interface ExamPlan {
+  examDate: string | null;
+  targetScore: number;
+  bestScore: number;
+  daysLeft: number | null;
+  gap: number;
+  pacePerDay: number | null;
+  dailyQuestions: number;
+  dailyVocabs: number;
+  arrived: boolean;
+  dueVocabCount: number;
+  unresolvedTotal: number;
+  tasks: ExamTask[];
 }
 
 interface DashboardData {
@@ -60,7 +107,11 @@ interface DashboardData {
   streak: { currentStreak: number; longestStreak: number; todayDone: boolean; weekDots: WeekDot[] };
   leaderboard: LeaderboardEntry[];
   currentRank: number | null;
+  xp?: XpInfo | null;
+  weeklyBoard?: WeekEntry[];
+  myWeekRank?: number | null;
   studyPlan?: StudyPlanItem[];
+  examPlan?: ExamPlan | null;
   me: { id: string; fullName: string };
   recentAttempts: any[];
   inProgress: any[];
@@ -73,12 +124,16 @@ export default function StudentDashboard() {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [targetScore, setTargetScore] = useState(() => localStorage.getItem('toeicTargetScore') || '700');
+  const [examDate, setExamDate] = useState(() => localStorage.getItem('toeicExamDate') || '');
+  const [examError, setExamError] = useState('');
   const navigate = useNavigate();
   // Chống race: không PATCH giá trị khởi tạo, không để GET chậm ghi đè sửa tay của user.
   const targetDirtyRef = React.useRef(false);
   const skipTargetSaveRef = React.useRef(true);
   // Giá trị server đã chốt: PATCH lại đúng số này thì bỏ qua (tránh PATCH thừa khi load trang).
   const savedTargetRef = React.useRef<string | null>(null);
+  const examDirtyRef = React.useRef(false);
+  const savedExamRef = React.useRef<string | null>(null);
   // Huy hiệu mới mở khóa kể từ lần xem trước (để toast chúc mừng).
   const [newUnlocks, setNewUnlocks] = useState<{ id: string; name: string; description: string }[]>([]);
 
@@ -93,7 +148,7 @@ export default function StudentDashboard() {
         else setLoadError(error?.message || 'Không tải được dashboard. Hãy thử lại.');
       })
       .finally(() => setLoading(false));
-    // Đồng bộ mục tiêu từ server (đồng bộ đa thiết bị), fallback localStorage khi offline.
+    // Đồng bộ mục tiêu + ngày thi từ server (đồng bộ đa thiết bị), fallback localStorage khi offline.
     fetchApi('/auth/profile')
       .then((response) => {
         const serverTarget = response.data?.user?.targetScore;
@@ -105,6 +160,20 @@ export default function StudentDashboard() {
               localStorage.setItem('toeicTargetScore', String(serverTarget));
             } catch { /* quota đầy: bỏ qua, server đã chốt */ }
           }
+        }
+        const serverExam = response.data?.user?.examDate;
+        if (serverExam) {
+          const input = isoToInput(serverExam);
+          savedExamRef.current = input;
+          if (!examDirtyRef.current && input) {
+            setExamDate(input);
+            try {
+              localStorage.setItem('toeicExamDate', input);
+            } catch { /* quota đầy: bỏ qua, server đã chốt */ }
+          }
+        } else if (response.data?.user && response.data.user.examDate === null) {
+          savedExamRef.current = '';
+          if (!examDirtyRef.current) setExamDate('');
         }
       })
       .catch(() => undefined);
@@ -171,6 +240,48 @@ export default function StudentDashboard() {
     return () => clearTimeout(timer);
   }, [targetScore]);
 
+  const reloadDashboard = () => {
+    fetchApi('/dashboard/student')
+      .catch(() => fetchApi('/admin/dashboard/student'))
+      .then((response) => setData(response.data))
+      .catch(() => undefined);
+  };
+
+  // Ngày thi: input date chốt 1 lần mỗi lần đổi nên PATCH trực tiếp (không debounce như target).
+  const handleExamDateChange = (value: string) => {
+    examDirtyRef.current = true;
+    setExamDate(value);
+    setExamError('');
+    try {
+      if (value) localStorage.setItem('toeicExamDate', value);
+      else localStorage.removeItem('toeicExamDate');
+    } catch { /* quota đầy: bỏ qua, server đã chốt */ }
+    if (!value) return; // đang xóa dở thì chờ nút "Xóa ngày thi" PATCH null
+    if (savedExamRef.current !== null && value === savedExamRef.current) return;
+    fetchApi('/auth/profile', { method: 'PATCH', body: JSON.stringify({ examDate: value }) })
+      .then((response) => {
+        const saved = response.data?.user?.examDate;
+        if (saved) savedExamRef.current = isoToInput(saved);
+        reloadDashboard();
+      })
+      .catch((error: any) => setExamError(error?.message || 'Không lưu được ngày thi.'));
+  };
+
+  const clearExamDate = () => {
+    examDirtyRef.current = true;
+    setExamDate('');
+    setExamError('');
+    try {
+      localStorage.removeItem('toeicExamDate');
+    } catch { /* bỏ qua */ }
+    fetchApi('/auth/profile', { method: 'PATCH', body: JSON.stringify({ examDate: null }) })
+      .then(() => {
+        savedExamRef.current = '';
+        reloadDashboard();
+      })
+      .catch((error: any) => setExamError(error?.message || 'Không xóa được ngày thi.'));
+  };
+
   if (loading) return <div className="min-h-screen flex items-center justify-center"><Loader2 className="animate-spin text-primary-600" /></div>;
   if (!data) {
     return (
@@ -189,51 +300,64 @@ export default function StudentDashboard() {
   return (
     <div className="page page-xl space-y-8">
       {/* Header: tiêu đề + badge động lực (Streak / Hạng) */}
-      <div className="flex flex-wrap items-end justify-between gap-3">
+      <div className="hero hero-indigo">
+        <div className="hero-ring -right-14 -top-20 h-64 w-64 border-[28px] border-white/10" />
+        <div className="hero-ring -left-10 -bottom-16 h-44 w-44 border-[20px] border-amber-300/25" />
+        <div className="relative flex flex-wrap items-end justify-between gap-3">
         <div>
-          <p className="text-sm font-semibold uppercase tracking-wider text-primary-600">TOEIC Master</p>
-          <h1 className="text-3xl font-bold text-slate-900 mt-1">Dashboard học tập</h1>
+          <p className="hero-eyebrow">Chào {data.me?.fullName || 'bạn'}</p>
+          <h1 className="hero-title">Tiến độ của bạn</h1>
+          <p className="hero-sub">Cao nhất {data.overview.highestScore}/990 · Đã nộp {data.overview.totalCompleted} bài.</p>
         </div>
         <div className="flex flex-wrap gap-2">
-          <span
-            className="badge"
-            style={{ background: 'var(--color-warning-50)', color: 'var(--color-warning-700)', border: '1px solid var(--color-warning-200)' }}
-          >
-            <Flame className="w-3.5 h-3.5" /> Streak {streak.currentStreak} ngày
+          {data.xp && (
+            <span className="badge bg-white/15 text-white border border-white/25">
+              <Star className="w-3.5 h-3.5" /> Cấp {data.xp.level} • {data.xp.total} XP
+            </span>
+          )}
+          <span className="badge bg-white/15 text-white border border-white/25">
+            <Flame className="w-3.5 h-3.5" /> Chuỗi {streak.currentStreak} ngày
           </span>
           {data.currentRank && (
-            <span
-              className="badge"
-              style={{ background: 'var(--color-primary-50)', color: 'var(--color-primary-700)', border: '1px solid var(--color-primary-200)' }}
-            >
+            <span className="badge bg-amber-400 text-slate-950">
               <Trophy className="w-3.5 h-3.5" /> Hạng #{data.currentRank}
             </span>
           )}
         </div>
+        </div>
       </div>
 
-      {/* Hàng Stat: 4 thẻ .card — Bài làm / Điểm cao nhất / Câu đúng / Streak */}
+      {/* Hàng Stat: 4 thẻ gradient — Bài làm / Điểm cao nhất / Câu đúng / Streak */}
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <Stat icon={<Award />} label="Bài đã hoàn thành" value={data.overview.totalCompleted} />
-        <Stat icon={<BarChart3 />} label="Điểm cao nhất" value={`${data.overview.highestScore}/990`} />
-        <Stat
-          icon={<CheckCircle2 />}
-          label="Câu trả lời đúng"
+        <GradStat cls="stat-gradient stat-indigo" icon={<Award className="w-5 h-5" />} label="Bài đã nộp" value={data.overview.totalCompleted} sub="cứ nộp là có số để so" />
+        <GradStat cls="stat-gradient stat-orange" icon={<BarChart3 className="w-5 h-5" />} label="Điểm cao nhất" value={`${data.overview.highestScore}/990`} sub="kỷ lục của chính bạn" />
+        <GradStat
+          cls="stat-gradient stat-teal"
+          icon={<CheckCircle2 className="w-5 h-5" />}
+          label="Câu làm đúng"
           value={`${data.overview.totalCorrectAnswers}/${data.overview.totalAnswered}`}
-          sub={data.overview.totalAnswered ? `Độ chính xác ${data.overview.accuracy}%` : 'Chưa có dữ liệu'}
-          accent="var(--color-success-600)"
+          sub={data.overview.totalAnswered ? `Đúng ${data.overview.accuracy}%` : 'Làm 1 đề là có số'}
         />
-        <Stat
-          icon={<Flame />}
+        <GradStat
+          cls="stat-gradient stat-rose"
+          icon={<Flame className="w-5 h-5" />}
           label="Chuỗi ngày học"
           value={`${streak.currentStreak} ngày`}
-          sub={streak.todayDone ? 'Hôm nay đã học — giữ lửa!' : 'Hôm nay chưa học — làm 1 bài nhé!'}
-          accent="var(--color-warning-500)"
+          sub={streak.todayDone ? 'Hôm nay giữ lửa rồi!' : 'Hôm nay chưa học — làm 1 bài nhé!'}
         />
       </section>
 
       {/* Lộ trình ôn hôm nay: 3 Part yếu nhất + hành động cụ thể */}
       <StudyPlanSection plan={data.studyPlan ?? []} totalAnswered={data.overview.totalAnswered} />
+
+      {/* Lộ trình theo ngày thi: nhập ngày + mục tiêu → việc mỗi ngày */}
+      <ExamPlanSection
+        examPlan={data.examPlan ?? null}
+        examDate={examDate}
+        examError={examError}
+        onChange={handleExamDateChange}
+        onClear={clearExamDate}
+      />
 
       {/* Layout 2 cột: trái nội dung học tập, phải động lực (Streak + BXH mini) */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
@@ -241,7 +365,7 @@ export default function StudentDashboard() {
           <section className="card">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
               <div>
-                <h2 className="font-bold text-slate-900 flex items-center gap-2"><Target className="w-4 h-4" style={{ color: 'var(--color-primary-600)' }} /> Mục tiêu điểm TOEIC</h2>
+                <h2 className="font-semibold text-slate-900 flex items-center gap-2"><Target className="w-4 h-4" style={{ color: 'var(--color-primary-600)' }} /> Mục tiêu điểm TOEIC</h2>
                 <p className="text-sm text-slate-500 mt-1">Tiến độ dựa trên điểm cao nhất hiện tại.</p>
               </div>
               <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -267,38 +391,40 @@ export default function StudentDashboard() {
 
           {data.inProgress.length > 0 && (
             <section className="rounded-card p-6 border" style={{ background: 'var(--color-primary-50)', borderColor: 'var(--color-primary-100)' }}>
-              <h2 className="font-bold text-slate-900 mb-4">Bài đang làm dở</h2>
+              <h2 className="font-semibold text-slate-900 mb-4">Bài đang làm dở</h2>
               <div className="space-y-3">
                 {data.inProgress.map((attempt) => (
-                  <InProgressRow key={attempt.id} attempt={attempt} onContinue={() => navigate(`/tests/${attempt.test.id}/room`)} />
+                  <InProgressRow key={attempt.id} attempt={attempt} onContinue={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room`)} />
                 ))}
               </div>
             </section>
           )}
 
           <section className="card">
-            <div className="flex items-center justify-between mb-5"><h2 className="font-bold text-slate-900">Tiến độ 7 ngày</h2><Link to="/analytics" className="text-sm text-primary-600">Xem phân tích</Link></div>
+            <div className="flex items-center justify-between mb-5"><h2 className="font-semibold text-slate-900">Tiến độ 7 ngày</h2><Link to="/analytics" className="text-sm text-primary-600">Xem phân tích</Link></div>
             <div className="grid grid-cols-7 gap-2 items-end h-36">
-              {data.weeklyProgress.map((day) => <div key={day.date} className="flex flex-col items-center justify-end h-full gap-2"><div className="w-full bg-primary-500 rounded-t-md" style={{ height: `${Math.max(day.count * 20, day.count ? 12 : 4)}px` }} title={`${day.count} bài`} /><span className="text-[10px] text-slate-500">{day.date.slice(5)}</span></div>)}
+              {data.weeklyProgress.map((day) => <div key={day.date} className="flex flex-col items-center justify-end h-full gap-2"><div className="w-full bg-primary-500 rounded-t-md" style={{ height: day.count ? `${Math.min(100, 12 + day.count * 12)}%` : '4px' }} title={`${day.count} bài`} /><span className="text-[10px] text-slate-500">{day.date.slice(5)}</span></div>)}
             </div>
           </section>
 
-          <section className="card"><h2 className="font-bold text-slate-900 mb-4">Biểu đồ điểm</h2><Suspense fallback={<ChartLoading />}><ScoreHistoryChart data={data.scoreHistory || []} /></Suspense></section>
+          <section className="card"><h2 className="font-semibold text-slate-900 mb-4">Biểu đồ điểm</h2><Suspense fallback={<ChartLoading />}><ScoreHistoryChart data={data.scoreHistory || []} /></Suspense></section>
 
           <section className="card">
-            <h2 className="font-bold text-slate-900 mb-4">Bài thi gần đây</h2>
-            <div className="divide-y divide-slate-100">{data.recentAttempts.map((attempt) => <div key={attempt.id} className="py-4 flex items-center justify-between gap-4"><div><p className="font-medium text-slate-900">{attempt.test.title}</p><p className="text-xs text-slate-500 flex items-center gap-1 mt-1"><Clock className="w-3 h-3" /> {new Date(attempt.submittedAt || attempt.startedAt).toLocaleDateString('vi-VN')}</p></div><div className="text-right"><p className="font-bold text-primary-600">{attempt.status === 'SUBMITTED' ? `${attempt.totalScore}/990` : attempt.status === 'ABANDONED' ? 'Đã hủy' : 'Đang làm'}</p>{attempt.status === 'SUBMITTED' && <Link to={`/tests/review/${attempt.id}`} className="text-xs text-primary-600">Xem kết quả</Link>}{attempt.status === 'IN_PROGRESS' && <button onClick={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room`)} className="block text-xs text-primary-600">Tiếp tục</button>}</div></div>)}</div>
+            <h2 className="font-semibold text-slate-900 mb-4">Bài thi gần đây</h2>
+            <div className="divide-y divide-slate-100">{data.recentAttempts.map((attempt) => <div key={attempt.id} className="py-4 flex items-center justify-between gap-4"><div><p className="font-medium text-slate-900">{attempt.test.title}</p><p className="text-xs text-slate-500 flex items-center gap-1 mt-1"><Clock className="w-3 h-3" /> {formatVnDate(attempt.submittedAt || attempt.startedAt)}</p></div><div className="text-right"><p className="font-semibold text-primary-600">{attempt.status === 'SUBMITTED' ? (typeof attempt.totalScore === 'number' ? `${attempt.totalScore}/990` : '—') : attempt.status === 'ABANDONED' ? 'Đã hủy' : 'Đang làm'}</p>{attempt.status === 'SUBMITTED' && <Link to={`/tests/review/${attempt.id}`} className="text-xs text-primary-600">Xem kết quả</Link>}{attempt.status === 'IN_PROGRESS' && <button onClick={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room`)} className="block text-xs text-primary-600">Tiếp tục</button>}</div></div>)}</div>
           </section>
         </div>
 
         {/* Cột động lực */}
         <div className="space-y-6">
+          {data.xp && <LevelCard xp={data.xp} weekRank={data.myWeekRank ?? null} />}
           <StreakCard streak={streak} />
           <LeaderboardCard leaderboard={leaderboard} currentRank={data.currentRank} />
+          <WeeklyBoardCard board={data.weeklyBoard ?? []} myWeekRank={data.myWeekRank ?? null} />
           <section className="card" style={{ background: 'var(--color-success-50)', borderColor: 'var(--color-success-200)' }}>
             <p className="section-label" style={{ color: 'var(--color-success-700)' }}>Mẹo giữ lửa</p>
             <p className="text-sm mt-2" style={{ color: 'var(--color-success-800)' }}>
-              Chỉ cần 1 bài thi mỗi ngày là streak không đứt. Lên hạng BXH bằng cách phá kỷ lục điểm của chính bạn.
+              Nộp 1 bài thi được 100 XP, xong 1 phiên luyện được 20 XP. Học mỗi ngày vừa giữ streak vừa leo bảng đua tuần.
             </p>
             <Link to="/tests" className="btn-success mt-4 w-full"><Activity className="w-4 h-4" /> Làm bài ngay</Link>
           </section>
@@ -321,7 +447,7 @@ export default function StudentDashboard() {
                 <Medal className="w-5 h-5" />
               </span>
               <div className="min-w-0 flex-1">
-                <p className="text-sm font-bold text-slate-900">Mở khóa: {a.name}!</p>
+                <p className="text-sm font-semibold text-slate-900">Mở khóa: {a.name}!</p>
                 <p className="text-xs text-slate-500 truncate">{a.description}</p>
                 <Link to="/achievements" className="text-xs font-semibold text-primary-600 hover:underline">Xem huy hiệu</Link>
               </div>
@@ -336,27 +462,33 @@ export default function StudentDashboard() {
   );
 }
 
-/** Đếm ngược realtime cho bài đang dở (deadline server là nguồn sự thật, timeRemaining chỉ fallback). */
+/**
+ * Bài đang dở: hiện HẠN NỘP tĩnh theo giờ VN thay vì đếm ngược client.
+ * (Đếm ngược cũ trừ Date.now() trực tiếp nên máy lệch giờ là sai; đồng hồ chuẩn
+ * nằm trong phòng thi — vào đó server mới là nguồn sự thật. Hết hạn thật thì
+ * phòng thi tự xử lý, nút này luôn mở để không chặn oan.)
+ */
 function InProgressRow({ attempt, onContinue }: { attempt: any; onContinue: () => void }) {
-  const computeLeft = () => {
-    if (attempt.deadlineAt) {
-      const ms = new Date(attempt.deadlineAt).getTime() - Date.now();
-      return Math.max(0, Math.floor(ms / 1000));
-    }
-    return Math.max(0, Number(attempt.timeRemaining) || 0);
-  };
-  const [left, setLeft] = useState(computeLeft);
-  useEffect(() => {
-    setLeft(computeLeft());
-    const t = setInterval(() => setLeft(computeLeft()), 1000);
-    return () => clearInterval(t);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [attempt.id, attempt.deadlineAt]);
-  const label = left <= 0 ? 'Đã hết giờ' : `Còn ${Math.floor(left / 60)} phút ${String(left % 60).padStart(2, '0')}`;
   return (
     <div className="bg-white rounded-inner p-4 flex items-center justify-between gap-4">
-      <div><p className="font-semibold text-slate-900">{attempt.test?.title || 'Đề thi'}</p><p className="text-sm text-slate-500" aria-live="polite">{label}</p></div>
-      <button onClick={onContinue} disabled={left <= 0} className="btn-primary px-4 py-2 disabled:opacity-50"><Play className="w-4 h-4" /> {left <= 0 ? 'Hết giờ' : 'Tiếp tục'}</button>
+      <div>
+        <p className="font-semibold text-slate-900">{attempt.test?.title || 'Đề thi'}</p>
+        <p className="text-sm text-slate-500">
+          {attempt.deadlineAt ? `Hạn nộp: ${formatVnDateTime(attempt.deadlineAt)} (giờ VN)` : 'Bài đang làm dở'}
+        </p>
+      </div>
+      <button onClick={onContinue} className="btn-primary px-4 py-2"><Play className="w-4 h-4" /> Tiếp tục</button>
+    </div>
+  );
+}
+
+function GradStat({ cls, icon, label, value, sub }: { cls: string; icon: React.ReactNode; label: string; value: React.ReactNode; sub?: string }) {
+  return (
+    <div className={cls}>
+      <div className="inline-flex items-center justify-center w-10 h-10 rounded-2xl bg-white/20 mb-3">{icon}</div>
+      <p className="text-sm text-white/80">{label}</p>
+      <p className="text-2xl font-semibold mt-1">{value}</p>
+      {sub && <p className="text-xs text-white/75 mt-1">{sub}</p>}
     </div>
   );
 }
@@ -366,36 +498,24 @@ function Stat({ icon, label, value, sub, accent }: { icon: React.ReactNode; labe
     <div className="card p-5">
       <div className="mb-3" style={{ color: accent ?? 'var(--color-primary-600)' }}>{icon}</div>
       <p className="text-sm text-slate-500">{label}</p>
-      <p className="text-2xl font-bold text-slate-900 mt-1">{value}</p>
+      <p className="text-2xl font-semibold text-slate-900 mt-1">{value}</p>
       {sub && <p className="text-xs text-slate-500 mt-1">{sub}</p>}
     </div>
   );
 }
-
-const PART_NAMES: Record<number, string> = {
-  1: 'Mô tả tranh',
-  2: 'Hỏi — đáp',
-  3: 'Hội thoại ngắn',
-  4: 'Bài nói ngắn',
-  5: 'Hoàn thành câu',
-  6: 'Hoàn thành đoạn văn',
-  7: 'Đọc hiểu',
-};
-
-const isListeningPart = (part: number) => part >= 1 && part <= 4;
 
 /** Lộ trình ôn hôm nay: 3 Part yếu nhất, mỗi thẻ đi kèm hành động 1 chạm. */
 function StudyPlanSection({ plan, totalAnswered }: { plan: StudyPlanItem[]; totalAnswered: number }) {
   if (plan.length === 0) {
     return (
       <section className="card" style={{ background: 'var(--color-primary-50)', borderColor: 'var(--color-primary-100)' }}>
-        <h2 className="font-bold text-slate-900 flex items-center gap-2">
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white">
             <Compass className="w-4 h-4" style={{ color: 'var(--color-primary-600)' }} />
           </span>
           Bắt đầu từ 3 bước nhỏ
         </h2>
-        <p className="text-sm text-slate-500 mt-1">Làm xong 1 đề, hệ thống sẽ vẽ lộ trình riêng theo điểm yếu của bạn.</p>
+        <p className="text-sm text-slate-500 mt-1">Làm xong 1 đề, app sẽ gợi ý theo Part bạn đang yếu.</p>
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
           {[
             { step: '1', title: 'Làm 1 đề Sprint 30', desc: 'Đề ngắn, đủ mặt kỹ năng', to: '/tests', icon: <Play className="w-4 h-4" /> },
@@ -418,7 +538,7 @@ function StudyPlanSection({ plan, totalAnswered }: { plan: StudyPlanItem[]; tota
   return (
     <section className="card" style={{ background: 'var(--color-primary-50)', borderColor: 'var(--color-primary-100)' }}>
       <div className="flex items-center justify-between gap-3">
-        <h2 className="font-bold text-slate-900 flex items-center gap-2">
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white">
             <Compass className="w-4 h-4" style={{ color: 'var(--color-primary-600)' }} />
           </span>
@@ -435,7 +555,7 @@ function StudyPlanSection({ plan, totalAnswered }: { plan: StudyPlanItem[]; tota
             <div key={item.partNumber} className="bg-white rounded-inner border border-slate-200 p-4 flex flex-col gap-3">
               <div className="flex items-center justify-between gap-2">
                 <span className="badge" style={i === 0 ? { background: 'var(--color-warning-500)', color: '#fff' } : { background: 'var(--color-background)', color: 'var(--color-slate-500)' }}>
-                  {i === 0 ? 'Ưu tiên #1' : `#${i + 1}`}
+                  {i === 0 ? 'Nên làm trước' : `#${i + 1}`}
                 </span>
                 <span
                   className="inline-flex items-center justify-center w-8 h-8 rounded-full"
@@ -446,9 +566,10 @@ function StudyPlanSection({ plan, totalAnswered }: { plan: StudyPlanItem[]; tota
                 </span>
               </div>
               <div>
-                <p className="font-bold text-slate-900">Part {item.partNumber} — {PART_NAMES[item.partNumber] ?? 'Luyện tập'}</p>
+                <p className="font-semibold text-slate-900">Part {item.partNumber} — {PART_NAMES[item.partNumber] ?? 'Luyện tập'}</p>
                 <p className="text-xs text-slate-500 mt-0.5">
                   Đúng {item.correct}/{item.answered} câu
+                  {(item.practiced || 0) > 0 && <> (+{item.practiced} câu luyện)</>}
                   {item.unresolvedMistakes > 0 && <> • <span className="font-semibold text-danger-600">{item.unresolvedMistakes} câu cần ôn</span></>}
                 </p>
               </div>
@@ -487,12 +608,130 @@ function StudyPlanSection({ plan, totalAnswered }: { plan: StudyPlanItem[]; tota
   );
 }
 
+/** Lộ trình theo ngày thi: ngày thi + mục tiêu → checklist việc hôm nay (chỉ hiển thị, không nhắc). */
+function ExamPlanSection({ examPlan, examDate, examError, onChange, onClear }: {
+  examPlan: ExamPlan | null;
+  examDate: string;
+  examError: string;
+  onChange: (value: string) => void;
+  onClear: () => void;
+}) {
+  const hasDate = !!examPlan?.examDate;
+  return (
+    <section className="card" style={{ background: 'var(--color-info-50)', borderColor: 'var(--color-info-200)' }}>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div>
+          <h2 className="font-semibold text-slate-900 flex items-center gap-2">
+            <span className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-white">
+              <Calendar className="w-4 h-4" style={{ color: 'var(--color-info-600)' }} />
+            </span>
+            Ngày thi của bạn
+          </h2>
+          <p className="text-sm text-slate-500 mt-1">
+            {hasDate ? 'Việc hôm nay app chia theo Part yếu, từ đến hạn và câu sai của bạn.' : 'Nhập ngày thi, app sẽ chia việc mỗi ngày cho bạn.'}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <input
+            id="exam-date-input"
+            type="date"
+            value={examDate}
+            min={vnTodayInput()}
+            max={vnTodayInput(730)}
+            onChange={(event) => onChange(event.target.value)}
+            aria-label="Ngày thi dự kiến"
+            className="input sm:w-auto"
+          />
+          {examDate && (
+            <button onClick={onClear} className="btn-secondary px-3 py-2 text-xs" title="Xóa ngày thi đã đặt">
+              <X className="w-3.5 h-3.5" /> Xóa
+            </button>
+          )}
+        </div>
+      </div>
+      {examError && <p className="text-sm text-danger-600 mt-2">{examError}</p>}
+
+      {hasDate && examPlan && examPlan.arrived && (
+        <div
+          className="mt-4 rounded-inner border p-4 flex flex-col sm:flex-row sm:items-center gap-3"
+          style={examPlan.gap === 0
+            ? { background: 'var(--color-success-50)', borderColor: 'var(--color-success-200)' }
+            : { background: '#fff', borderColor: 'var(--color-warning-200)' }}
+        >
+          <div className="flex-1">
+            {examPlan.gap === 0 ? (
+              <>
+                <p className="font-semibold text-slate-900">Chúc mừng! Bạn đã chạm mục tiêu {examPlan.targetScore} trước ngày thi.</p>
+                <p className="text-sm text-slate-500 mt-0.5">Đặt mục tiêu cao hơn ở khung bên dưới hoặc chọn kỳ thi mới để giữ nhịp ôn.</p>
+              </>
+            ) : (
+              <>
+                <p className="font-semibold text-slate-900">Đã qua ngày thi {examPlan.examDate} (còn thiếu {examPlan.gap} điểm).</p>
+                <p className="text-sm text-slate-500 mt-0.5">Dời lịch, app chia lại việc theo nhịp mới.</p>
+              </>
+            )}
+          </div>
+          <button
+            onClick={() => document.getElementById('exam-date-input')?.focus()}
+            className="btn-secondary px-4 py-2 text-sm whitespace-nowrap"
+          >
+            <Calendar className="w-4 h-4" /> Chọn ngày mới
+          </button>
+        </div>
+      )}
+
+      {hasDate && examPlan && !examPlan.arrived && (
+        <div className="mt-4 space-y-4">
+          <div className="flex flex-wrap gap-2">
+            <span className="badge bg-white text-primary-700 border border-primary-200">
+              Còn {examPlan.daysLeft} ngày
+            </span>
+            {examPlan.gap > 0 && (
+              <span className="badge bg-white text-slate-600 border border-slate-200">
+                Cần +{examPlan.gap} điểm{examPlan.pacePerDay !== null && ` (~${examPlan.pacePerDay} điểm/ngày)`}
+              </span>
+            )}
+            {examPlan.gap === 0 && (
+              <span className="badge" style={{ background: 'var(--color-success-50)', color: 'var(--color-success-700)' }}>
+                Đã chạm mục tiêu {examPlan.targetScore}!
+              </span>
+            )}
+            <span className="badge bg-white text-slate-600 border border-slate-200">
+              Chỉ tiêu: {examPlan.dailyQuestions} câu + {examPlan.dailyVocabs} từ/ngày
+            </span>
+          </div>
+          {examPlan.tasks.length === 0 ? (
+            <p className="text-sm text-slate-500 bg-white rounded-inner border border-slate-200 p-4">
+              Hôm nay không còn việc tồn: từ đã ôn hết, câu sai đã vững. Làm 1 đề mới để giữ lửa nhé!
+            </p>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+              {examPlan.tasks.map((task, i) => (
+                <div key={task.id} className="bg-white rounded-inner border border-slate-200 p-4 flex flex-col gap-2">
+                  <span className="badge w-fit" style={i === 0 ? { background: 'var(--color-primary-600)', color: '#fff' } : { background: 'var(--color-background)', color: 'var(--color-slate-500)' }}>
+                    {i === 0 ? 'Làm trước' : `#${i + 1}`}
+                  </span>
+                  <p className="font-semibold text-slate-900 text-sm">{task.title}</p>
+                  <p className="text-xs text-slate-500">{task.detail}</p>
+                  <Link to={task.to} className={`${i === 0 ? 'btn-primary' : 'btn-secondary'} w-full py-2 text-sm mt-auto`}>
+                    <Play className="w-4 h-4" /> {task.cta} <ArrowRight className="w-4 h-4" />
+                  </Link>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
 /** Thẻ Streak: số ngày liên tục + 7 chấm tròn + kỷ lục, dùng .card/.badge + biến warning trong @theme */
 function StreakCard({ streak }: { streak: DashboardData['streak'] }) {
   return (
     <section className="card">
       <div className="flex items-center justify-between">
-        <h2 className="font-bold text-slate-900 flex items-center gap-2">
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full" style={{ background: 'var(--color-warning-50)' }}>
             <Flame className="w-4 h-4" style={{ color: 'var(--color-warning-500)' }} />
           </span>
@@ -504,15 +743,18 @@ function StreakCard({ streak }: { streak: DashboardData['streak'] }) {
           <span className="badge" style={{ background: 'var(--color-warning-50)', color: 'var(--color-warning-700)' }}>Chưa học hôm nay</span>
         )}
       </div>
-      <p className="mt-4 text-4xl font-bold text-slate-900">
+      <p className="mt-4 text-4xl font-semibold text-slate-900">
         {streak.currentStreak} <span className="text-base font-medium text-slate-500">ngày liên tục</span>
       </p>
       <p className="text-xs text-slate-500 mt-1">Kỷ lục của bạn: {streak.longestStreak} ngày</p>
+      <p className="text-[11px] text-slate-400 mt-1" title="Nộp 1 bài thi hoặc hoàn thành 1 phiên luyện (Part, Nghe, Quiz, Nối từ) trong ngày">
+        Nộp bài hoặc luyện ≥1 phiên giữ streak
+      </p>
       <div className="flex items-center justify-between mt-4">
         {(streak.weekDots.length ? streak.weekDots : []).map((d) => (
           <div key={d.date} className="flex flex-col items-center gap-1.5" title={d.date}>
             <span
-              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[11px] font-bold"
+              className="w-7 h-7 rounded-full inline-flex items-center justify-center text-[11px] font-semibold"
               style={
                 d.done
                   ? { background: 'var(--color-warning-500)', color: '#fff' }
@@ -534,7 +776,7 @@ function LeaderboardCard({ leaderboard, currentRank }: { leaderboard: Leaderboar
   return (
     <section className="card">
       <div className="flex items-center justify-between mb-1">
-        <h2 className="font-bold text-slate-900 flex items-center gap-2">
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
           <span className="inline-flex items-center justify-center w-8 h-8 rounded-full" style={{ background: 'var(--color-primary-50)' }}>
             <Trophy className="w-4 h-4" style={{ color: 'var(--color-primary-600)' }} />
           </span>
@@ -568,7 +810,7 @@ function LeaderboardCard({ leaderboard, currentRank }: { leaderboard: Leaderboar
                 </p>
                 <p className="text-[11px] text-slate-500">{entry.totalCompleted} bài đã nộp</p>
               </div>
-              <span className="text-sm font-bold" style={{ color: 'var(--color-primary-700)' }}>{entry.highestScore}</span>
+              <span className="text-sm font-semibold" style={{ color: 'var(--color-primary-700)' }}>{entry.highestScore}</span>
             </li>
           ))}
         </ol>
@@ -577,8 +819,89 @@ function LeaderboardCard({ leaderboard, currentRank }: { leaderboard: Leaderboar
   );
 }
 
-function RankBadge({ rank }: { rank: number }) {
-  const style =
+/** Thẻ cấp độ: cấp hiện tại + thanh tiến độ tới cấp sau. */
+function LevelCard({ xp, weekRank }: { xp: XpInfo; weekRank: number | null }) {
+  return (
+    <section className="card">
+      <div className="flex items-center justify-between">
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full" style={{ background: 'var(--color-warning-50)' }}>
+            <Star className="w-4 h-4" style={{ color: 'var(--color-warning-500)' }} />
+          </span>
+          Cấp {xp.level}
+        </h2>
+        {weekRank ? (
+          <span className="badge" style={{ background: 'var(--color-warning-50)', color: 'var(--color-warning-700)' }}>
+            Đua tuần: hạng #{weekRank}
+          </span>
+        ) : (
+          <span className="badge" style={{ background: 'var(--color-background)', color: 'var(--color-slate-500)' }}>
+            {xp.total} XP
+          </span>
+        )}
+      </div>
+      <div className="mt-4 h-3 bg-slate-100 rounded-full overflow-hidden">
+        <div
+          className="h-full rounded-full transition-all"
+          style={{ width: `${xp.progress}%`, background: 'var(--color-warning-500)' }}
+        />
+      </div>
+      <p className="text-xs text-slate-500 mt-2">
+        Còn {Math.max(0, xp.nextBase - xp.total)} XP nữa lên cấp {xp.level + 1} • Tuần này kiếm {xp.week} XP
+      </p>
+    </section>
+  );
+}
+
+/** BXH đua tuần (thứ 2 → chủ nhật): reset mỗi tuần nên ai chăm tuần này là lên. */
+function WeeklyBoardCard({ board, myWeekRank }: { board: WeekEntry[]; myWeekRank: number | null }) {
+  return (
+    <section className="card">
+      <div className="flex items-center justify-between mb-1">
+        <h2 className="font-semibold text-slate-900 flex items-center gap-2">
+          <span className="inline-flex items-center justify-center w-8 h-8 rounded-full" style={{ background: 'var(--color-warning-50)' }}>
+            <Flame className="w-4 h-4" style={{ color: 'var(--color-warning-500)' }} />
+          </span>
+          Đua tuần này
+        </h2>
+        {myWeekRank && (
+          <span className="badge" style={{ background: 'var(--color-warning-50)', color: 'var(--color-warning-700)' }}>
+            Bạn hạng #{myWeekRank}
+          </span>
+        )}
+      </div>
+      <p className="text-xs text-slate-500 mb-4">XP tuần này • chốt tối chủ nhật, tuần sau đua lại từ đầu</p>
+      {board.length === 0 ? (
+        <p className="text-sm text-slate-500">Tuần này chưa ai kiếm XP. Nộp 1 bài là lên bảng ngay!</p>
+      ) : (
+        <ol className="space-y-2">
+          {board.slice(0, 5).map((entry) => (
+            <li
+              key={entry.userId}
+              className="flex items-center gap-3 rounded-inner px-3 py-2.5 border"
+              style={
+                entry.isMe
+                  ? { background: 'var(--color-warning-50)', borderColor: 'var(--color-warning-200)' }
+                  : { background: '#fff', borderColor: 'var(--color-slate-200)' }
+              }
+            >
+              <RankBadge rank={entry.rank} />
+              <div className="min-w-0 flex-1">
+                <p className="text-sm font-semibold text-slate-900 truncate">
+                  {entry.fullName} {entry.isMe && <span style={{ color: 'var(--color-warning-700)' }}>(Bạn)</span>}
+                </p>
+                <p className="text-[11px] text-slate-500">{entry.tests} bài thi • {entry.sessions} phiên luyện</p>
+              </div>
+              <span className="text-sm font-semibold" style={{ color: 'var(--color-warning-700)' }}>{entry.weekXp} XP</span>
+            </li>
+          ))}
+        </ol>
+      )}
+    </section>
+  );
+}
+
+function RankBadge({ rank }: { rank: number }) {  const style =
     rank === 1
       ? { background: 'var(--color-warning-500)', color: '#fff' }
       : rank === 2

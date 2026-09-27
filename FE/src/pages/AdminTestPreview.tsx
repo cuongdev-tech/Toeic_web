@@ -63,8 +63,10 @@ export default function AdminTestPreview() {
   const [data, setData] = useState<any>(null);
   const [accuracyByQuestion, setAccuracyByQuestion] = useState<Record<string, { accuracy: number | null; answered: number }>>({});
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   useEffect(() => {
+    setLoadError('');
     Promise.all([
       fetchApi(`/admin/tests/${testId}/details`),
       fetchApi(`/admin/tests/${testId}/question-stats`).catch(() => null),
@@ -77,13 +79,22 @@ export default function AdminTestPreview() {
         }
         setAccuracyByQuestion(map);
       })
+      .catch((err: any) => setLoadError(err?.message || 'Không tải được đề thi.'))
       .finally(() => setLoading(false));
   }, [testId]);
   if (loading) return <div className="p-10 text-center"><Loader2 className="animate-spin mx-auto text-primary-600" /></div>;
-  if (!data) return <p className="p-10 text-center">Không tải được đề thi.</p>;
+  if (!data) return <p className="p-10 text-center">{loadError || 'Không tải được đề thi.'}</p>;
 
   const standalone = (data.questions || []).filter((q: any) => !q.groupId);
+  const groups = data.groups || [];
   const structure = data.structure;
+  const expectedTotal = structure?.expectedTotal ?? 200;
+  // Đánh số liên tục theo orderIndex toàn đề để đối soát với Editor/reorder.
+  const orderOf = (qid: string, fallback: number) => {
+    const found = (data.questions || []).find((q: any) => q.id === qid || q.questionId === qid);
+    return typeof found?.orderIndex === 'number' ? found.orderIndex : fallback;
+  };
+  let running = 0;
 
   return (
     <div className="page page-lg space-y-6">
@@ -94,32 +105,34 @@ export default function AdminTestPreview() {
         <span className={`badge ${data.test.status === 'PUBLISHED' ? 'bg-success-50 text-success-700' : 'bg-warning-50 text-warning-700'}`}>{data.test.status}</span>
       </div>
       <div>
-        <h1 className="text-3xl font-bold text-slate-900 flex items-center gap-2"><Eye className="text-primary-600" /> {data.test.title}</h1>
+        <h1 className="text-3xl font-semibold text-slate-900 flex items-center gap-2"><Eye className="text-primary-600" /> {data.test.title}</h1>
         <p className="text-slate-500 mt-2">{data.test.description}</p>
         <p className="text-sm text-slate-500 mt-1">
           Thời gian: {data.test.duration} phút
           {data.test.format === 'STANDARD' ? ' • Đề chuẩn TOEIC 200 câu' : ' • Đề luyện'}
-          {structure ? ` • Cấu trúc: ${structure.total}/${structure.expectedTotal} câu${structure.compliant ? ' (đạt chuẩn)' : ' (chưa chuẩn)'}` : ''}
+          {structure ? ` • Cấu trúc: ${structure.total}/${expectedTotal} câu${structure.compliant ? ' (đạt chuẩn)' : ' (chưa chuẩn)'}` : ''}
         </p>
       </div>
       {standalone.length > 0 && (
         <section className="card space-y-4">
-          <h2 className="font-bold text-primary-700">Câu rời không thuộc nhóm ({standalone.length})</h2>
-          {standalone.map((question: any, index: number) => (
-            <QuestionBlock key={question.id} question={question} index={index} accuracyByQuestion={accuracyByQuestion} />
-          ))}
+          <h2 className="font-semibold text-primary-700">Câu rời không thuộc nhóm ({standalone.length})</h2>
+          {standalone.map((question: any) => {
+            running += 1;
+            return <QuestionBlock key={question.id} question={question} index={orderOf(question.id, running) - 1} accuracyByQuestion={accuracyByQuestion} />;
+          })}
         </section>
       )}
       <div className="space-y-6">
-        {data.groups.map((group: any, groupIndex: number) => (
+        {groups.map((group: any, groupIndex: number) => (
           <section key={group.id} className="card space-y-4">
-            <h2 className="font-bold text-primary-700">Nhóm {groupIndex + 1} - Part {group.partNumber}</h2>
+            <h2 className="font-semibold text-primary-700">Nhóm {groupIndex + 1} - Part {group.partNumber}</h2>
             {group.audioUrl && <audio controls src={group.audioUrl} className="w-full" />}
             {group.imageUrl && <img src={group.imageUrl} alt="Question group" className="max-h-64 rounded-lg" />}
             {group.passageText && <p className="whitespace-pre-wrap bg-slate-50 rounded-inner p-4 text-slate-700">{group.passageText}</p>}
-            {group.questions.map((question: any, index: number) => (
-              <QuestionBlock key={question.id} question={question} index={index} accuracyByQuestion={accuracyByQuestion} />
-            ))}
+            {(group.questions || []).map((question: any) => {
+              running += 1;
+              return <QuestionBlock key={question.id} question={question} index={orderOf(question.id, running) - 1} accuracyByQuestion={accuracyByQuestion} />;
+            })}
           </section>
         ))}
       </div>

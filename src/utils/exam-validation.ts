@@ -8,6 +8,7 @@ export const DIFFICULTIES = ['EASY', 'MEDIUM', 'HARD'] as const;
 
 export const MAX_ANSWERS_PER_SYNC = 250; // đề tối đa 200 câu + dự phòng
 export const MAX_QUESTION_TEXT = 5000;
+export const MAX_OPTION_TEXT = 2000;
 export const MAX_EXPLANATION = 10000;
 export const MAX_TAGS = 20;
 export const MAX_TAG_LENGTH = 50;
@@ -25,6 +26,10 @@ export function isListeningPart(partNumber: number): boolean {
 }
 
 export function validatePartNumber(value: unknown): { ok: true; part: number } | { ok: false; message: string } {
+  // Từ chối boolean/mảng/object: Number(true)=1, Number([3])=3 sẽ lọt sai Part.
+  if (typeof value === 'boolean' || Array.isArray(value) || (typeof value === 'object' && value !== null)) {
+    return { ok: false, message: 'partNumber phải là số nguyên từ 1 đến 7.' };
+  }
   const part = typeof value === 'number' ? value : Number(value);
   if (!Number.isInteger(part) || part < 1 || part > 7) {
     return { ok: false, message: 'partNumber phải là số nguyên từ 1 đến 7.' };
@@ -55,7 +60,7 @@ export function validateOptions(value: unknown, partNumber?: number): { ok: true
   for (const item of value) {
     if (typeof item === 'string') {
       const letter = normalizeOption(item.charAt(0));
-      const text = item.slice(1).replace(/^[\s.\):\-]+/, '').trim();
+      const text = item.slice(1).replace(/^[\s.\):\-]+/, '').trim().slice(0, MAX_OPTION_TEXT);
       if (!letter || !allowed.includes(letter) || !text || seen.has(letter)) {
         return { ok: false, message: `Mỗi option chuỗi phải có dạng "A. nội dung" với chữ cái ${allowed.join('/')} phân biệt.` };
       }
@@ -66,7 +71,7 @@ export function validateOptions(value: unknown, partNumber?: number): { ok: true
     if (item && typeof item === 'object') {
       const o = item as Record<string, unknown>;
       const letter = normalizeOption(o.id);
-      const text = typeof o.text === 'string' ? o.text.trim() : '';
+      const text = typeof o.text === 'string' ? o.text.trim().slice(0, MAX_OPTION_TEXT) : '';
       if (!letter || !allowed.includes(letter) || !text || seen.has(letter)) {
         return { ok: false, message: `Mỗi option phải là {id: ${allowed.join('/')}, text} non-empty, id phân biệt.` };
       }
@@ -88,6 +93,26 @@ export function validateTags(value: unknown): string[] {
     .slice(0, MAX_TAGS);
 }
 
+/**
+ * Parse ?tags= cho GET /tests/practice (Phase 3: luyện theo bẫy/chủ điểm).
+ * Nhận cả "Grammar,Inference" lẫn ?tags=a&tags=b (express cho mảng).
+ * Trim, loại rỗng/trùng, chặn tối đa MAX_TAGS. Trả [] = không lọc.
+ */
+export function parseQueryTags(value: unknown): string[] {
+  const raw: unknown[] = Array.isArray(value) ? value : typeof value === 'string' ? value.split(',') : [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const tag = item.trim().slice(0, MAX_TAG_LENGTH);
+    if (!tag || seen.has(tag)) continue;
+    seen.add(tag);
+    out.push(tag);
+    if (out.length >= MAX_TAGS) break;
+  }
+  return out;
+}
+
 /** Transcript karaoke: mảng {startTime số hữu hạn >=0, endTime?, text|en non-empty}, giới hạn size. */
 export function validateTranscript(value: unknown): { ok: true; transcript: Prisma.InputJsonValue[] } | { ok: false; message: string } {
   if (value === null || value === undefined) return { ok: true, transcript: [] };
@@ -102,14 +127,19 @@ export function validateTranscript(value: unknown): { ok: true; transcript: Pris
     }
     const e = entry as Record<string, unknown>;
     const startTime = typeof e.startTime === 'number' && Number.isFinite(e.startTime) && e.startTime >= 0 ? e.startTime : null;
-    const text = typeof e.text === 'string' ? e.text : typeof e.en === 'string' ? e.en : '';
-    if (startTime === null || !text.trim() || text.length > 2000) {
+    const rawText = typeof e.text === 'string' ? e.text : typeof e.en === 'string' ? e.en : '';
+    const text = rawText.trim().slice(0, 2000);
+    if (startTime === null || !text) {
       return { ok: false, message: 'Mỗi đoạn transcript cần startTime >= 0 và text non-empty (tối đa 2000 ký tự).' };
     }
     const endTime = typeof e.endTime === 'number' && Number.isFinite(e.endTime) && e.endTime >= startTime ? e.endTime : undefined;
-    const item: Record<string, string | number> = { startTime, text: text.trim() };
+    const item: Record<string, string | number> = { startTime, text };
     if (endTime !== undefined) item.endTime = endTime;
-    if (typeof e.en === 'string' && e.en !== text) item.en = e.en;
+    // Trường `en` thừa cũng trim + cắt để không thành đường bypass giới hạn 2000 ký tự.
+    if (typeof e.en === 'string' && e.en !== e.text) {
+      const en = e.en.trim().slice(0, 2000);
+      if (en && en !== text) item.en = en;
+    }
     out.push(item);
   }
   return { ok: true, transcript: out };

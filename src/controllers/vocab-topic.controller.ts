@@ -26,10 +26,10 @@ export class VocabTopicController {
 
   static async createTopic(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
-      const title = String(req.body.title || '').trim();
+      const title = String(req.body.title || '').trim().slice(0, 200);
       if (!title) { res.status(400).json({ status: 'error', success: false, message: 'Tiêu đề chủ đề là bắt buộc.' }); return; }
       const topic = await prisma.vocabTopic.create({
-        data: { title, description: typeof req.body.description === 'string' ? req.body.description.trim() || null : null },
+        data: { title, description: typeof req.body.description === 'string' ? req.body.description.trim().slice(0, 2000) || null : null },
       });
       await audit(req, 'TOPIC_CREATED', topic.id, { title });
       res.status(201).json({ status: 'success', success: true, data: { topic } });
@@ -40,12 +40,16 @@ export class VocabTopicController {
     try {
       const data: { title?: string; description?: string | null } = {};
       if (req.body.title !== undefined) {
-        const title = String(req.body.title).trim();
+        // Chỉ nhận string: null/object mà String() sẽ thành "null"/"[object Object]" rác.
+        if (typeof req.body.title !== 'string') { res.status(400).json({ status: 'error', success: false, message: 'Tiêu đề không hợp lệ.' }); return; }
+        const title = req.body.title.trim().slice(0, 200);
         if (!title) { res.status(400).json({ status: 'error', success: false, message: 'Tiêu đề không được trống.' }); return; }
         data.title = title;
       }
       if (req.body.description !== undefined) {
-        data.description = String(req.body.description).trim() || null;
+        // null = xóa mô tả; string = trim; kiểu khác thì bỏ qua thay vì lưu chuỗi rác.
+        if (req.body.description === null) data.description = null;
+        else if (typeof req.body.description === 'string') data.description = req.body.description.trim().slice(0, 2000) || null;
       }
       const topic = await prisma.vocabTopic.update({ where: { id: String(req.params.id) }, data });
       await audit(req, 'TOPIC_UPDATED', topic.id, { fields: Object.keys(data) });
@@ -191,14 +195,14 @@ export class VocabTopicController {
       });
       if (!topic) { res.status(404).json({ status: 'error', success: false, message: 'Không tìm thấy chủ đề.' }); return; }
       const myVocabs = await prisma.vocabulary.findMany({ where: { userId }, select: { word: true } });
-      const mine = new Set(myVocabs.map((v) => v.word.toLowerCase()));
+      const mine = new Set(myVocabs.map((v) => v.word.trim().toLowerCase()));
       res.status(200).json({
         status: 'success',
         success: true,
         data: {
           topic: {
             ...topic,
-            words: topic.words.map((w) => ({ ...w, added: mine.has(w.word.toLowerCase()) })),
+            words: topic.words.map((w) => ({ ...w, added: mine.has(w.word.trim().toLowerCase()) })),
           },
         },
       });
@@ -222,7 +226,7 @@ export class VocabTopicController {
         return;
       }
       try {
-        await prisma.vocabulary.create({ data: { userId, word: source.word, meaning: source.meaning } });
+        await prisma.vocabulary.create({ data: { userId, word: source.word.trim(), meaning: source.meaning } });
       } catch (e: any) {
         // TOCTOU double-click: unique chặn lượt thứ 2 -> coi như đã có, không 500.
         if (e?.code === 'P2002') {
