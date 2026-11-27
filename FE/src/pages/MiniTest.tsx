@@ -1,30 +1,58 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { restorePracticeTickets } from '../lib/practice-grade';
+import React, { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
+import { accountKey } from '../lib/account-storage';
 import { logPracticeSession } from '../lib/practice-session';
 import { PART_NAMES, isListeningPart } from '../lib/parts';
-import QuizRunner, { type RunnerQuestion, type RunnerResult } from '../components/QuizRunner';
+import QuizRunner, { type RunnerDraft, type RunnerQuestion, type RunnerResult } from '../components/QuizRunner';
 import { BookOpen, ChevronLeft, Ear, Play, Shuffle } from 'lucide-react';
 
-const TIME_OPTIONS = [10, 15, 20, 30];
-const COUNT_OPTIONS = [3, 5, 10];
+const TIME_OPTIONS = [5, 10, 15, 20, 30, 45, 75];
+const COUNT_OPTIONS = [3, 5, 10, 20];
+type Prepared = { id: string; questions: RunnerQuestion[]; summary: { part: number; available: number; selected: number }[];
+  tickets: { questionIds: string[]; token: string }[] };
+type Run = Prepared & { minutes: number; draft: RunnerDraft };
+
+function readRun(key: string): Run | null {
+  try {
+    const run = JSON.parse(localStorage.getItem(key) ?? 'null') as Run | null;
+    if (!run?.id || !run.questions?.length || !Array.isArray(run.tickets) || !run.draft?.startedAt) return null;
+    return Date.now() - run.draft.startedAt < 24 * 60 * 60_000 ? run : null;
+  } catch { return null; }
+}
 
 export default function MiniTest() {
   const navigate = useNavigate();
-  const [parts, setParts] = useState<number[]>([5, 6, 7]);
-  const [perPart, setPerPart] = useState(5);
+  const [params] = useSearchParams();
+  const initialPart = Number(params.get('part'));
+  const initialCount = Math.min(20, Math.max(1, Number(params.get('count')) || 5));
+  const storageKey = accountKey('toeic-mini-draft');
+  const [parts, setParts] = useState<number[]>(Number.isInteger(initialPart) && initialPart >= 1 && initialPart <= 7 ? [initialPart] : [5, 6, 7]);
+  const [perPart, setPerPart] = useState(Math.floor(initialCount));
   const [minutes, setMinutes] = useState(15);
-  const [questions, setQuestions] = useState<RunnerQuestion[]>([]);
-  const [started, setStarted] = useState(false);
-  const [runId, setRunId] = useState(0);
+  const [difficulty, setDifficulty] = useState('');
+  const [tag, setTag] = useState('');
+  const [mode, setMode] = useState(params.get('mode') === 'wrong' ? 'wrong' : 'random');
+  const [prepared, setPrepared] = useState<Prepared | null>(null);
+  const [run, setRun] = useState<Run | null>(() => readRun(storageKey));
+  const [runFinished, setRunFinished] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (run) restorePracticeTickets(run.tickets);
+  }, [run]);
+  useEffect(() => {
+    setPrepared(null);
+    setError('');
+  }, [parts, perPart, tag, difficulty, mode]);
 
   const togglePart = (p: number) => {
     setParts((prev) => (prev.includes(p) ? prev.filter((x) => x !== p) : [...prev, p].sort((a, b) => a - b)));
   };
 
-  const startMini = async () => {
+  const prepareMini = async () => {
     if (!parts.length) {
       setError('Chọn ít nhất 1 Part để trộn đề.');
       return;
@@ -32,35 +60,10 @@ export default function MiniTest() {
     setLoading(true);
     setError('');
     try {
-      const settled = await Promise.allSettled(
-        parts.map(async (part) => {
-          const res = await fetchApi(`/tests/practice?part=${part}&limit=${perPart}`);
-          return (res.data?.questions || []) as RunnerQuestion[];
-        }),
-      );
-      const failed = settled.filter((r) => r.status === 'rejected');
-      const mergedRaw = settled.flatMap((r) => (r.status === 'fulfilled' ? r.value : []));
-      // Dedup câu trùng giữa các Part + xáo trộn để không làm theo cụm Part.
-      const seenIds = new Set<string>();
-      const merged = mergedRaw.filter((q: any) => {
-        const id = String((q as any)?.id || '');
-        if (!id || seenIds.has(id)) return false;
-        seenIds.add(id);
-        return true;
-      });
-      for (let i = merged.length - 1; i > 0; i--) {
-        const j = Math.floor(Math.random() * (i + 1));
-        [merged[i], merged[j]] = [merged[j], merged[i]];
-      }
-      if (merged.length < 5) {
-        throw new Error('Kho chưa đủ câu cho combo này. Bớt Part lại hoặc giảm số câu rồi thử lại.');
-      }
-      if (failed.length) {
-        setError(`Có ${failed.length}/${parts.length} Part tải thiếu — đề đã trộn từ Part còn lại.`);
-      }
-      setQuestions(merged);
-      setRunId((n) => n + 1);
-      setStarted(true);
+      const response = await fetchApi('/tests/practice/mini', { method: 'POST',
+        body: JSON.stringify({ parts, perPart, difficulty, tags: tag.trim(), mode,
+          attemptId: mode === 'wrong' ? params.get('attempt') ?? undefined : undefined }) });
+      setPrepared(response.data);
     } catch (err: any) {
       setError(err?.message || 'Chưa trộn được đề.');
     } finally {
@@ -68,41 +71,67 @@ export default function MiniTest() {
     }
   };
 
-  const handleFinish = (result: RunnerResult) => {
-    logPracticeSession({
-      kind: 'PRACTICE',
-      partNumber: parts.length === 1 ? parts[0] : null,
-      total: result.total,
-      correct: result.correct,
-      seconds: result.seconds,
-    });
+  const persist = (next: Run) => {
+    try { localStorage.setItem(storageKey, JSON.stringify(next)); } catch { /* Quiz remains usable in this tab. */ }
+  };
+  const abandon = () => {
+    if (!runFinished && !window.confirm('Bỏ đề mini hiện tại và chọn bộ câu mới?')) return;
+    try { localStorage.removeItem(storageKey); } catch { /* Storage unavailable. */ }
+    setRun(null);
+    setRunFinished(false);
+    setPrepared(null);
+  };
+  const start = () => {
+    if (!prepared?.questions.length) return;
+    restorePracticeTickets(prepared.tickets);
+    const next = { ...prepared, minutes, draft: { startedAt: Date.now(), index: 0, picks: {}, grades: {} } };
+    persist(next);
+    setRun(next);
+    setRunFinished(false);
+    setPrepared(null);
   };
 
-  if (started) {
-    const label = `Đề mini Part ${parts.join(', ')}`;
+  const handleFinish = (result: RunnerResult) => {
+    if (!run) return;
+    const activeParts = run.summary.filter(row => row.selected).map(row => row.part);
+    logPracticeSession({
+      clientId: run.id,
+      kind: 'PRACTICE',
+      partNumber: activeParts.length === 1 ? activeParts[0] : null,
+      total: result.total,
+      correct: result.correct,
+      receipts: result.receipts,
+      seconds: result.seconds,
+    });
+    try { localStorage.removeItem(storageKey); } catch { /* Storage unavailable. */ }
+    setRunFinished(true);
+  };
+
+  if (run) {
+    const label = `Đề mini Part ${run.summary.filter(row => row.selected).map(row => row.part).join(', ')}`;
     return (
       <div className="page page-md space-y-6">
-        <button onClick={() => setStarted(false)} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 font-medium">
+        <button onClick={abandon} className="flex items-center gap-1.5 text-sm text-slate-500 hover:text-slate-800 font-medium">
           <ChevronLeft className="w-4 h-4" /> Trộn đề khác
         </button>
         {error && <p className="text-sm text-danger-600">{error}</p>}
         <QuizRunner
           title={label}
-          subtitle={`${questions.length} câu • ${minutes} phút • hết giờ tự nộp`}
-          questions={questions}
-          runId={runId}
-          timeLimitSec={minutes * 60}
-          loading={loading}
-          onRestart={startMini}
+          subtitle={`${run.questions.length} câu · ${run.minutes} phút · Hết giờ tự nộp`}
+          questions={run.questions}
+          runId={run.id}
+          timeLimitSec={run.minutes * 60}
+          resume={run.draft}
+          onDraftChange={draft => persist({ ...run, draft })}
+          onRestart={abandon}
           onExit={() => navigate('/tests')}
           exitLabel="Về thư viện đề"
           onFinish={handleFinish}
+          resultExtra={<Link to="/study-plan" className="btn-secondary">Về lộ trình học</Link>}
         />
       </div>
     );
   }
-
-  const total = parts.length * perPart;
 
   return (
     <div className="page page-lg space-y-6">
@@ -117,7 +146,21 @@ export default function MiniTest() {
         </div>
       </div>
 
-      <section className="card card-accent p-6 space-y-5">
+      <fieldset disabled={loading} className="card card-accent p-6 space-y-5">
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className="btn-secondary" onClick={() => setParts([1, 2, 3, 4])}>Chọn Listening</button>
+          <button type="button" className="btn-secondary" onClick={() => setParts([5, 6, 7])}>Chọn Reading</button>
+        </div>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="text-sm">Độ khó <select className="input" value={difficulty} onChange={(event) => setDifficulty(event.target.value)}>
+            <option value="">Tất cả</option><option value="EASY">Dễ</option><option value="MEDIUM">Vừa</option><option value="HARD">Khó</option>
+          </select></label>
+          <label className="text-sm">Tag chủ điểm <input className="input" value={tag} maxLength={130} onChange={(event) => setTag(event.target.value)} placeholder="Grammar, Vocabulary…" /></label>
+          <label className="text-sm">Cách chọn câu <select className="input" value={mode} onChange={event => setMode(event.target.value)}>
+            <option value="random">Trộn ngẫu nhiên</option><option value="unseen">Ưu tiên câu chưa làm</option><option value="wrong">Ôn lại câu sai</option>
+          </select></label>
+        </div>
+
         <div>
           <h2 className="section-label mb-2">1. Trộn Part nào?</h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -147,7 +190,7 @@ export default function MiniTest() {
           <label className="flex items-center gap-2 text-sm text-slate-600">
             Mỗi Part
             <select value={perPart} onChange={(e) => setPerPart(Number(e.target.value))} className="input sm:w-auto">
-              {COUNT_OPTIONS.map((n) => <option key={n} value={n}>{n} câu</option>)}
+              {[...new Set([...COUNT_OPTIONS, Math.floor(initialCount)])].sort((a, b) => a - b).map((n) => <option key={n} value={n}>{n} câu</option>)}
             </select>
           </label>
           <label className="flex items-center gap-2 text-sm text-slate-600">
@@ -158,17 +201,22 @@ export default function MiniTest() {
           </label>
         </div>
 
-        <p className="text-sm text-slate-500">
-          {parts.length === 0
-            ? 'Chưa chọn Part nào.'
-            : `Đề sẽ có khoảng ${total} câu Part ${parts.join(', ')} • làm trong ${minutes} phút.`}
-        </p>
+        {prepared && <section className="rounded-inner border border-slate-200 p-4" aria-live="polite">
+          <h2 className="font-semibold">{prepared.questions.length} câu · {minutes} phút</h2>
+          <ul className="mt-2 text-sm">{prepared.summary.map(row => <li key={row.part}>Part {row.part} · {row.selected} câu trong đề · {row.available} câu phù hợp</li>)}</ul>
+          {prepared.summary.some(row => row.selected !== perPart) && <p className="mt-2 text-sm text-amber-800">Số câu đã điều chỉnh theo kho và các cụm dùng chung audio hoặc đoạn văn.</p>}
+        </section>}
 
         {error && <p className="text-sm text-danger-600">{error}</p>}
-        <button onClick={startMini} disabled={loading || !parts.length} className="btn-warm px-8 py-3 disabled:opacity-50">
-          <Play className="w-4 h-4" /> {loading ? 'Đang trộn đề...' : 'Trộn đề và làm ngay'}
-        </button>
-      </section>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" onClick={prepareMini} disabled={loading || !parts.length} className="btn-secondary">
+            <Shuffle className="w-4 h-4" /> {loading ? 'Đang trộn đề…' : prepared ? 'Trộn lại' : 'Xem số câu và trộn đề'}
+          </button>
+          {prepared && <button type="button" onClick={start} disabled={!prepared.questions.length} className="btn-warm">
+            <Play className="w-4 h-4" /> Bắt đầu {prepared.questions.length} câu
+          </button>}
+        </div>
+      </fieldset>
     </div>
   );
 }

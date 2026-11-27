@@ -1,3 +1,5 @@
+import { Link } from 'react-router-dom';
+import { accountKey } from '../lib/account-storage';
 import React, { useState, useEffect } from 'react';
 import { fetchApi } from '../lib/api';
 import { BarChart3, TrendingUp, Award, CheckCircle, Clock, Dumbbell, Loader2, AlertCircle } from 'lucide-react';
@@ -9,21 +11,27 @@ export default function Analytics() {
   const [targetScore, setTargetScore] = useState(700);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
+  const [format, setFormat] = useState('all');
 
   useEffect(() => {
+    let current = true;
     const loadAnalyticsData = async () => {
       try {
         const [overviewRes, weaknessesRes, profileRes] = await Promise.all([
-          fetchApi('/analytics/overview').catch(() => null),
+          fetchApi(`/analytics/overview?format=${format}`).catch(() => null),
           fetchApi('/analytics/weaknesses').catch(() => null),
           fetchApi('/auth/profile').catch(() => null)
         ]);
 
+        if (!current) return;
+        setLoadError(overviewRes && weaknessesRes ? '' : 'Một phần dữ liệu thống kê chưa tải được.');
         if (!overviewRes && !weaknessesRes) {
           setLoadError('Không tải được dữ liệu thống kê. Kiểm tra mạng rồi thử lại.');
         }
         if (overviewRes?.success || overviewRes?.status === 'success') {
           setOverview(overviewRes.data);
+        } else {
+          setOverview(null);
         }
         if (weaknessesRes?.success || weaknessesRes?.status === 'success') {
           setWeaknesses(weaknessesRes.data);
@@ -32,21 +40,22 @@ export default function Analytics() {
         if (serverTarget) {
           setTargetScore(serverTarget);
           try {
-            localStorage.setItem('toeicTargetScore', String(serverTarget));
+            localStorage.setItem(accountKey('toeicTargetScore'), String(serverTarget));
           } catch { /* quota đầy: bỏ qua */ }
         } else {
-          const cached = Number(localStorage.getItem('toeicTargetScore'));
+          const cached = Number(localStorage.getItem(accountKey('toeicTargetScore')));
           if (Number.isInteger(cached) && cached >= 10 && cached <= 990) setTargetScore(cached);
         }
       } catch (error) {
         console.error('Lỗi tải dữ liệu thống kê:', error);
       } finally {
-        setLoading(false);
+        if (current) setLoading(false);
       }
     };
 
-    loadAnalyticsData();
-  }, []);
+    void loadAnalyticsData();
+    return () => { current = false; };
+  }, [format]);
 
   if (loading) {
     return (
@@ -67,6 +76,7 @@ export default function Analytics() {
 
   return (
     <div className="page page-lg space-y-8">
+      <Link to="/weekly-report" className="btn-secondary w-fit">Báo cáo tuần</Link>
       {loadError && (
         <div className="bg-warning-50 border border-warning-200 text-warning-800 px-4 py-3 rounded-inner flex items-start gap-3">
           <AlertCircle className="w-5 h-5 shrink-0 mt-0.5" />
@@ -84,6 +94,16 @@ export default function Analytics() {
         <p className="hero-sub">Điểm lên hay đứng yên, Part nào còn yếu — xem một lượt là rõ.</p>
         </div>
         </div>
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <label htmlFor="analytics-format">Lịch sử điểm</label>
+        <select id="analytics-format" className="input w-auto" value={format} onChange={(event) => setFormat(event.target.value)}>
+          <option value="all">Tất cả đề thi</option>
+          <option value="STANDARD">Đề chuẩn</option>
+          <option value="CUSTOM">Đề tùy chỉnh</option>
+        </select>
+        <span className="text-sm text-slate-500">Điểm quy đổi ước tính. Bài luyện được tính riêng trong phân tích theo Part.</span>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">

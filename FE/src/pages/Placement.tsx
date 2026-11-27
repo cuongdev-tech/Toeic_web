@@ -1,7 +1,8 @@
+import { accountKey } from '../lib/account-storage';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { fetchApi } from '../lib/api';
-import { usePracticeGrades } from '../lib/practice-grade';
+import { fetchApi, resolveMediaUrl } from '../lib/api';
+import { fetchPracticeSet, usePracticeGrades } from '../lib/practice-grade';
 import { letterOf, parseOptionsList as parseOptions, stripPrefix } from '../lib/options';
 import { PART_NAMES } from '../lib/parts';
 import {
@@ -62,6 +63,10 @@ type Phase = 'setup' | 'quiz' | 'result';
 export default function Placement() {
   const navigate = useNavigate();
   const [phase, setPhase] = useState<Phase>('setup');
+  const [latestResult, setLatestResult] = useState<{ correct: number; total: number } | null>(null);
+  const [syncMessage, setSyncMessage] = useState('');
+  const savedRun = useRef<string | null>(null);
+  useEffect(() => { void fetchApi('/study/plan/placement').then(({ data }) => setLatestResult(data?.value ?? null)).catch(() => undefined); }, []);
   const [questions, setQuestions] = useState<PlacementQuestion[]>([]);
   const [index, setIndex] = useState(0);
   const [picks, setPicks] = useState<Record<string, string>>({});
@@ -89,7 +94,7 @@ export default function Placement() {
     try {
       const settled = await Promise.allSettled(
         PLAN.map(async ({ part, limit }) => {
-          const res = await fetchApi(`/tests/practice?part=${part}&limit=${limit}`);
+          const res = await fetchPracticeSet(`/tests/practice?part=${part}&limit=${limit}`);
           return (res.data?.questions || []) as PlacementQuestion[];
         }),
       );
@@ -127,20 +132,32 @@ export default function Placement() {
     const unanswered = questions.length - Object.keys(picks).length;
     if (unanswered > 0 && !window.confirm(`Còn ${unanswered} câu chưa trả lời. Xem kết quả luôn?`)) return;
     try {
-      localStorage.setItem(DONE_KEY, '1');
+      localStorage.setItem(accountKey(DONE_KEY), '1');
     } catch { /* bỏ qua */ }
     // Chờ chấm xong câu vừa trả lời để không mất điểm oan.
     void waitForSettled().then(() => setPhase('result'));
   };
 
   const correctCount = countCorrect(questions, picks);
+  const savePlacement = async () => {
+    const id = savedRun.current ??= crypto.randomUUID();
+    try {
+      await fetchApi(`/study/plan/placement/${id}`, { method: 'PUT', body: JSON.stringify({ total: questions.length, correct: correctCount }) });
+      setLatestResult({ total: questions.length, correct: correctCount });
+      setSyncMessage('Đã đồng bộ kết quả.');
+    } catch { setSyncMessage('Chưa đồng bộ được kết quả.'); }
+  };
+  useEffect(() => {
+    if (phase !== 'result') { savedRun.current = null; return; }
+    if (!savedRun.current && questions.length) void savePlacement();
+  }, [phase, correctCount, questions.length]);
 
   const saveTarget = async (target: number) => {
     setSavingTarget(true);
     try {
       await fetchApi('/auth/profile', { method: 'PATCH', body: JSON.stringify({ targetScore: target }) });
       try {
-        localStorage.setItem('toeicTargetScore', String(target));
+        localStorage.setItem(accountKey('toeicTargetScore'), String(target));
       } catch { /* bỏ qua */ }
       setTargetSaved(true);
     } catch (err: any) {
@@ -153,13 +170,14 @@ export default function Placement() {
   if (phase === 'setup') {
     const doneBefore = (() => {
       try {
-        return !!localStorage.getItem(DONE_KEY);
+        return !!localStorage.getItem(accountKey(DONE_KEY));
       } catch {
         return false;
       }
     })();
     return (
       <div className="page page-md space-y-6">
+        {latestResult && <p className="card text-sm">Kết quả gần nhất: {latestResult.correct}/{latestResult.total} câu đúng.</p>}
         <div className="hero hero-plum">
           <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
           <div className="relative">
@@ -207,6 +225,7 @@ export default function Placement() {
 
     return (
       <div className="page page-md space-y-6">
+        {syncMessage && <p role="status">{syncMessage} {syncMessage.startsWith('Chưa') && <button className="underline" onClick={() => void savePlacement()}>Thử lại</button>}</p>}
         <section className="card card-accent p-8 text-center">
           <p className="hero-eyebrow !text-slate-500">Kết quả test đầu vào</p>
           <p className="text-4xl font-semibold text-slate-900 mt-2">
@@ -311,10 +330,10 @@ export default function Placement() {
         {showContext && (
           <div className="mb-5 space-y-3">
             {current.group?.audioUrl && (
-              <audio controls controlsList="nodownload" src={current.group.audioUrl} className="w-full h-12" />
+              <audio controls controlsList="nodownload" src={resolveMediaUrl(current.group.audioUrl)} className="w-full h-12" />
             )}
             {current.group?.imageUrl && (
-              <img src={current.group.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200" />
+              <img src={resolveMediaUrl(current.group.imageUrl)} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200" />
             )}
             {current.group?.passageText && (
               <div className="whitespace-pre-wrap font-reading text-slate-700 bg-slate-50 p-4 rounded-inner border border-slate-100 leading-relaxed">

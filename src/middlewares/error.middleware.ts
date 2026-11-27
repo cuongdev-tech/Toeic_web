@@ -10,7 +10,17 @@ function sanitizeMessage(err: any, fallback: string): string {
 }
 
 export const errorHandler = (err: any, req: Request, res: Response, next: NextFunction): void => {
-  console.error(`[Lỗi Hệ Thống]: ${err.message}`);
+  if (res.headersSent) {
+    next(err);
+    return;
+  }
+  console.error(JSON.stringify({
+    event: 'request_error',
+    requestId: res.getHeader('X-Request-Id'),
+    method: req.method,
+    code: typeof err?.code === 'string' ? err.code : undefined,
+    name: typeof err?.name === 'string' ? err.name : 'Error',
+  }));
   
   if (process.env.NODE_ENV === 'development') {
     console.error(err.stack);

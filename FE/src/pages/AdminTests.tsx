@@ -274,10 +274,19 @@ export default function AdminTests() {
     setImporting(true);
     try {
       // Qua fetchApi để được tự refresh token khi 401 (fetch thô sẽ 401 cứng).
+      const preview = await fetchApi(`/admin/tests/${createdTestId}/questions/import-excel?preview=true`, { method: 'POST', body: formData });
+      const titles = (preview.data?.titles ?? []).join('\n');
+      if (!window.confirm(`Import ${preview.data?.count ?? 0} câu hỏi?
+
+${titles}`)) return;
       const data = await fetchApi(`/admin/tests/${createdTestId}/questions/import-excel`, { method: 'POST', body: formData });
       alert(`Đã import ${data.data?.imported || 0} câu hỏi từ Excel.`);
       loadTestQuestions(createdTestId);
-    } catch (error: any) { alert(error.message || 'Không thể import Excel.'); }
+    } catch (error: any) {
+      const rows: { row: number; message: string }[] = error?.details?.errors ?? [];
+      const heading = error?.message || 'Không thể import Excel.';
+      alert([heading, ...rows.map(({ row, message }) => `Dòng ${row} – ${message}`)].join('\n'));
+    }
     finally { event.target.value = ''; setImporting(false); }
   };
 
@@ -293,6 +302,7 @@ export default function AdminTests() {
         </div>
       </div>
 
+      <Link className="btn-secondary" to="/content-studio">Biên tập, duyệt và xuất bản</Link>
       {!createdTestId ? (
         <div className="space-y-6">
           {/* TÍNH NĂNG MỚI: CHỌN ĐỀ THI ĐÃ CÓ */}
@@ -504,7 +514,7 @@ export default function AdminTests() {
               {loading && <Loader2 className="w-5 h-5 animate-spin" />} <PlusCircle className="w-5 h-5" /> Lưu và Thêm Câu Tiếp Theo
             </button>
             <div className="border-t border-slate-100 pt-4"><label className="block text-sm font-medium text-slate-700 mb-2">Import CSV hàng loạt</label><p className="text-xs text-slate-500 mb-2">Header: questionText, optionA, optionB, optionC, optionD, correctAnswer, explanation, partNumber</p><input type="file" accept=".csv,text/csv" disabled={importing} onChange={handleImportCsv} className="text-sm" />{importReport && <pre className="mt-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-inner p-3 whitespace-pre-wrap">{importReport}</pre>}</div>
-            <div className="border-t border-slate-100 pt-4"><label className="block text-sm font-medium text-slate-700 mb-2">Import Excel</label><p className="text-xs text-slate-500 mb-2">Cột: questionText, optionA, optionB, optionC, optionD, correctAnswer, explanation, partNumber, difficulty, tags</p><input type="file" accept=".xlsx,.xls" disabled={importing} onChange={handleImportExcel} className="text-sm" /></div>
+            <div className="border-t border-slate-100 pt-4"><label className="block text-sm font-medium text-slate-700 mb-2">Import Excel hoặc CSV</label><p className="text-xs text-slate-500 mb-2">Cột: questionText, optionA, optionB, optionC, optionD, correctAnswer, explanation, partNumber, difficulty, tags</p><input type="file" accept=".xlsx,.csv" disabled={importing} onChange={handleImportExcel} className="text-sm" /></div>
           </form>
         </div>
       )}

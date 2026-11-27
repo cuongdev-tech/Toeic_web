@@ -1,3 +1,4 @@
+import { syncPendingWords } from '../lib/pending-vocab';
 import React, { useState, useEffect } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
@@ -10,6 +11,12 @@ import { speakEnglish as pronounce } from '../lib/speech';
 export default function Vocab() {
   const [vocabs, setVocabs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [pendingCount, setPendingCount] = useState(0);
+  useEffect(() => {
+    const sync = () => { void syncPendingWords().then(setPendingCount).catch(() => undefined); };
+    window.addEventListener('online', sync);
+    return () => window.removeEventListener('online', sync);
+  }, []);
   const [tab, setTab] = useState<'flashcard' | 'list' | 'explore'>('flashcard');
   
   // Search & Filter state (search debounce 300ms để không spam GET /vocab từng ký tự)
@@ -40,14 +47,7 @@ export default function Vocab() {
 
   const loadVocabs = async (signal?: AbortSignal) => {
     try {
-      const pending = JSON.parse(localStorage.getItem('toeic-pending-vocab') || '[]');
-      if (pending.length) {
-        const remaining = [];
-        for (const item of pending) {
-          try { await fetchApi('/vocab', { method: 'POST', body: JSON.stringify(item) }); } catch { remaining.push(item); }
-        }
-        localStorage.setItem('toeic-pending-vocab', JSON.stringify(remaining));
-      }
+      void syncPendingWords().then(setPendingCount).catch(() => undefined);
       let queryStr = '';
       const params = new URLSearchParams();
       if (debouncedSearch) params.append('search', debouncedSearch);
@@ -251,6 +251,8 @@ export default function Vocab() {
 
   return (
     <div className="page page-md space-y-6">
+      <Link className="btn-secondary w-fit" to="/vocab/collections">Bộ từ của tôi</Link>
+      {pendingCount > 0 && <p role="status" className="text-sm text-slate-600">{pendingCount} từ đang chờ đồng bộ.</p>}
       <div className="hero hero-mint !py-7">
         <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
         <div className="relative flex flex-col md:flex-row justify-between items-start md:items-center gap-4">

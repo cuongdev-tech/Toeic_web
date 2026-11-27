@@ -1,3 +1,4 @@
+import { Prisma } from '../generated/prisma/client';
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
 import {
@@ -247,13 +248,16 @@ export const QuestionController = {
       const id = req.params.id as string;
       // Xóa câu hỏi sẽ cascade sang TestQuestion + AttemptAnswer (làm thay đổi
       // lịch sử bài thi cũ), nên chặn khi câu đã có lượt trả lời — trừ khi force.
-      const [answerCount, linkCount, standardTests] = await Promise.all([
+      const [answerCount, linkCount, standardTests, frozenAnswerCount] = await Promise.all([
         prisma.attemptAnswer.count({ where: { questionId: id } }),
         prisma.testQuestion.count({ where: { questionId: id } }),
         prisma.testQuestion.findMany({
           where: { questionId: id, test: { format: 'STANDARD', status: 'PUBLISHED' } },
           select: { test: { select: { title: true } } },
           take: 3,
+        }),
+        prisma.attemptAnswer.count({
+          where: { questionId: id, attempt: { examSnapshot: { not: Prisma.DbNull } } },
         }),
       ]);
       // Câu thuộc đề chuẩn đã publish: cấm xóa kể cả force (sẽ vỡ cấu trúc 200 câu).
@@ -264,6 +268,16 @@ export const QuestionController = {
           message: `Câu hỏi thuộc đề chuẩn TOEIC đã xuất bản (${names}). Hãy đưa đề về DRAFT, gỡ câu khỏi đề rồi mới xóa.`,
           data: { answerCount, linkCount },
         });
+      }
+      const publishedVersion = await prisma.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "test_versions" WHERE jsonb_path_exists("snapshot",
+          '$.questions[*] ? (@.id == $question)', jsonb_build_object('question', ${id}::text)) LIMIT 1
+      `;
+      if (publishedVersion.length) {
+        return res.status(409).json({ success: false, message: 'Câu đã có trong phiên bản đề xuất bản.' });
+      }
+      if (frozenAnswerCount > 0) {
+        return res.status(409).json({ success: false, message: 'Câu hỏi thuộc một lượt thi đã lưu. Hãy gỡ câu khỏi đề thay vì xóa.' });
       }
       if (answerCount > 0 && req.query.force !== 'true') {
         return res.status(409).json({

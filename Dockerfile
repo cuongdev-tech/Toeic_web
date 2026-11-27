@@ -1,5 +1,6 @@
 FROM node:22-alpine AS build
 WORKDIR /app
+RUN apk add --no-cache openssl
 COPY package*.json ./
 RUN npm ci
 COPY prisma ./prisma
@@ -11,11 +12,13 @@ RUN npx tsc
 FROM node:22-alpine AS runtime
 WORKDIR /app
 ENV NODE_ENV=production
+RUN apk add --no-cache openssl && mkdir -p /app/public/uploads && chown node:node /app/public/uploads
 COPY package*.json ./
-RUN npm ci --omit=dev && npm install --no-save prisma@^6.19.3
+RUN npm ci --omit=dev
 COPY --from=build /app/dist ./dist
-COPY --from=build /app/node_modules/.prisma ./node_modules/.prisma
-COPY --from=build /app/node_modules/@prisma ./node_modules/@prisma
 COPY prisma ./prisma
+COPY prisma.config.ts ./
+COPY public/exam-media ./public/exam-media
 EXPOSE 5000
-CMD ["sh", "-c", "npx prisma migrate deploy && node dist/server.js"]
+USER node
+CMD ["sh", "-c", "npx --no-install prisma migrate deploy && exec node dist/server.js"]

@@ -1,0 +1,84 @@
+Library announcement
+--
+Attention, library visitors. The desks on the second floor will close at four today so technicians can test the building's wireless network. If you need a quiet place to work after four, please use the study area next to the children's section. The main entrance and the book return will remain open until the usual closing time.
+--
+Where is this announcement made?|At a library.|At a railway station.|At a hotel.|At a theatre.|Người nói mở đầu bằng lời gọi khách thư viện.
+Why will desks close early?|Technicians will test the network.|Staff will rearrange furniture.|A visiting group has reserved them.|The lights need replacing.|Kỹ thuật viên sẽ kiểm tra mạng không dây.
+Where may people work after four?|Near the children's section.|Beside the main entrance.|On the second floor.|At the outside book return.|Khu học tập cạnh khu thiếu nhi được đề xuất.
+%%
+Returns voicemail
+--
+Hello, this is Nia from Amber Appliances. We've accepted your return request for the blender. Please include the jug and lid, but keep the recipe booklet. I will email a prepaid shipping label by the end of today. When the parcel arrives here, allow five business days for the refund to show on your account.
+--
+Why is the speaker calling?|To confirm a return.|To advertise a repair plan.|To describe a new blender.|To collect an overdue payment.|Cửa hàng đã chấp nhận yêu cầu trả hàng.
+What should the customer keep?|A recipe booklet.|A jug.|A lid.|A shipping label.|Người nói yêu cầu giữ lại sách công thức.
+When will the shipping label be sent?|By the end of today.|In five business days.|After the refund appears.|Next month.|Nhãn sẽ được gửi email trước cuối ngày.
+%%
+Office tour
+--
+Welcome to our new printing facility. We will begin in the design studio, where job files are prepared. Before visiting the production floor, everyone must put on the safety glasses in the blue cabinet. Please leave your drinks here. At the end of the tour, our technicians can answer questions beside the sample display.
+--
+What will visitors see first?|A design studio.|A loading dock.|A sample display.|A production floor.|Chuyến tham quan bắt đầu tại phòng thiết kế.
+What must visitors wear?|Safety glasses.|An identification badge.|A blue jacket.|Protective gloves.|Khách phải đeo kính trước khi vào khu sản xuất.
+Where can visitors ask technicians questions?|Beside a sample display.|Inside the design studio.|At the front gate.|In the parking lot.|Kỹ thuật viên sẽ trả lời cạnh nơi trưng bày mẫu.
+%%
+Weekend weather
+--
+Here is the Saturday travel forecast. Morning fog may delay ferries across the bay, especially before nine. Road conditions should be clear, so shuttle buses are expected to run normally. By noon, the fog should lift, but take a light jacket if you'll be outdoors near the shore. The wind will stay cool through the afternoon.
+--
+What may delay ferries?|Fog.|Heavy rain.|Construction.|Strong waves.|Sương mù buổi sáng có thể làm phà chậm.
+Which service is expected to run on schedule?|Shuttle buses.|Passenger ferries.|Tour boats.|Airport flights.|Đường thông thoáng nên xe đưa đón dự kiến chạy bình thường.
+What does the speaker recommend bringing?|A light jacket.|A road map.|An umbrella.|A packed lunch.|Người nghe nên mang áo khoác nhẹ do gió mát.
+%%
+Theatre change
+--
+Thank you for booking Saturday's matinee at Hillview Theatre. We are sending this message because the performance will start thirty minutes later than planned. The new start time is two thirty. The original tickets are still valid. If the new time does not work for you, contact our box office before Friday evening and we can arrange an exchange.
+--
+What has changed?|The performance time.|The ticket price.|The theatre location.|The cast.|Suất diễn bắt đầu muộn hơn dự kiến.
+What should customers do with existing tickets?|Keep them for the performance.|Return them immediately.|Replace them at the door.|Print a second copy.|Vé ban đầu vẫn có hiệu lực.
+Who can arrange an exchange?|The box office.|The theatre director.|The usher at the door.|A bank employee.|Người nói hướng dẫn liên hệ quầy vé.
+%%
+Museum workshop schedule
+++
+WORKSHOP SCHEDULE
+Room A — Paper crafts, 10:00
+Room B — Clay modelling, 11:00
+Room C — Photo editing, 13:00
+--
+Good morning, workshop guests. The instructor for the clay session is on site and ready to begin at the listed time. If you have enrolled in that session, please collect an apron from the welcome desk before heading to the room. All clay and tools are provided. At the end, leave your project on the drying shelves for collection next week.
+--
+Look at the graphic. Where will the speaker's workshop take place?|Room B.|Room A.|Room C.|The welcome desk.|Bảng ghi Clay modelling tại Room B.
+What should participants collect before entering?|An apron.|A set of tools.|A camera.|A registration form.|Khách lấy tạp dề ở bàn chào đón.
+What will be collected next week?|Finished projects.|Name badges.|Unused tickets.|Paper handouts.|Tác phẩm để trên kệ sấy và nhận vào tuần sau.
+%%
+New bicycle service
+--
+From Monday, eight rental bicycles will be available behind the visitor center. To borrow one, scan the code on the bicycle stand and enter your phone number. The first hour is free this week. Please return your bicycle before the visitor center closes and attach it to any empty slot. Helmets are available inside the center.
+--
+Where are the bicycles located?|Behind the visitor center.|At the train station.|Inside a sports shop.|Near a hotel entrance.|Xe đạp cho thuê đặt sau trung tâm khách tham quan.
+What detail do riders enter?|A phone number.|A passport number.|A vehicle plate.|An email password.|Người thuê được yêu cầu nhập số điện thoại.
+What is offered at no cost this week?|The first hour of use.|A bicycle lock to keep.|Delivery of a bicycle.|An extra day's rental.|Giờ đầu được miễn phí trong tuần này.
+%%
+Restaurant briefing
+--
+Before opening, please note two menu changes. We have run out of mushroom soup. Today's starter will be carrot and ginger soup instead. The lunch special still includes a drink, but guests can now choose lemonade in addition to tea or coffee. Make sure the handwritten board beside the door lists these changes before customers arrive.
+--
+Who is being addressed?|Restaurant staff.|Food delivery drivers.|Market shoppers.|Cooking class students.|Người nói yêu cầu nhân viên cập nhật thực đơn trước giờ mở cửa.
+Which dish is unavailable?|Mushroom soup.|Carrot soup.|Ginger cake.|A lunch sandwich.|Quán đã hết súp nấm.
+What should be updated?|A board by the door.|A staff timetable.|The lunch price.|An online booking record.|Bảng viết tay gần cửa cần phản ánh các thay đổi.
+%%
+Repair appointment
+--
+This is a message for Ms. Davin from Ridgeway Heating. Our technician will arrive between ten and eleven tomorrow to inspect your heater. You mentioned that parking is limited, so we are sending someone with a small van. Please make sure the side gate is unlocked. Call us this afternoon only if you need to change the appointment.
+--
+What will be inspected?|A heater.|A kitchen tap.|A delivery van.|A water meter.|Kỹ thuật viên đến kiểm tra máy sưởi.
+Why will the technician use a small van?|Parking space is limited.|Heavy tools are unavailable.|The company is testing a new vehicle.|The main road is closed.|Khách đã báo chỗ đỗ xe hạn chế.
+What should the customer do before the visit?|Unlock a side gate.|Turn off all the lights.|Move to a different office.|Bring a written receipt.|Người nói đề nghị mở khóa cổng bên.
+%%
+Market broadcast
+--
+This week's Riverside Market will take place in the community hall instead of the square. The weather service is predicting strong winds, and the outdoor stalls cannot operate safely. Vendors can unload from seven using the rear entrance. Shoppers should still arrive at the usual opening time, nine o'clock. Admission remains free.
+--
+Where will the market be held?|In a community hall.|In the town square.|In a school gym.|In a covered car park.|Chợ được chuyển vào hội trường cộng đồng.
+Why was the venue changed?|Strong winds are expected.|A square is being repaved.|There are extra vendors.|The opening time has moved.|Dự báo gió mạnh khiến các quầy ngoài trời không an toàn.
+When may vendors begin unloading?|At seven o'clock.|At eight o'clock.|At nine o'clock.|At ten o'clock.|Người bán có thể dỡ hàng từ 7 giờ.

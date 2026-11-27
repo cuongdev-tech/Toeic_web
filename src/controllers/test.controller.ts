@@ -1,11 +1,24 @@
+import { parseExamSection } from '../utils/exam-section';
+import { randomUUID } from 'node:crypto';
+import jwt from 'jsonwebtoken';
+import { getJwtSecret } from '../utils/auth-tokens';
 import { Request, Response, NextFunction } from 'express';
 import { prisma } from '../config/prisma';
+import { Prisma } from '../generated/prisma/client';
 import { normalizeOption, parseQueryTags } from '../utils/exam-validation';
 import { buildPracticeGradeResults } from '../utils/practice-grade';
 import { shouldIncludeTranscript, validateListeningMode } from '../utils/listening';
+import { publicQuestionPresentation, readExam, readSnapshot, sliceExam } from './test-attempt.controller';
 
 /** Số câu tối đa mỗi lần chấm luyện tập (= limit tối đa của GET /practice). */
 const MAX_GRADE_PER_REQUEST = 20;
+const currentAttemptFormat = {
+  OR: [
+    { examSnapshot: { equals: Prisma.DbNull } },
+    { examSnapshot: { path: ['format'], equals: 'STANDARD' }, test: { format: 'STANDARD' } },
+    { examSnapshot: { path: ['format'], equals: 'CUSTOM' }, test: { format: 'CUSTOM' } },
+  ],
+} satisfies Prisma.TestAttemptWhereInput;
 
 export class TestController {
   // 1. Lấy danh sách đề thi (search + lọc đã thi + sort + phân trang + thống kê cá nhân)
@@ -30,7 +43,7 @@ export class TestController {
       // Lọc theo trạng thái đã thi (dựa trên lượt SUBMITTED của chính user).
       if (userId && (attempted === 'yes' || attempted === 'no')) {
         const attemptedIds = await prisma.testAttempt.findMany({
-          where: { userId, status: 'SUBMITTED' },
+          where: { userId, status: 'SUBMITTED', ...currentAttemptFormat },
           select: { testId: true },
           distinct: ['testId'],
         }).then((rows) => rows.map((row) => row.testId));
@@ -67,29 +80,31 @@ export class TestController {
       });
 
       // Thống kê cá nhân cho các đề ở trang hiện tại (2 query, không N+1).
-      const statsByTest = new Map<string, { submittedCount: number; bestScore: number; hasInProgress: boolean }>();
+      const emptyStats = () => ({ submittedCount: 0, bestScore: 0, hasInProgress: false, inProgressSections: [] as string[] });
+      const statsByTest = new Map<string, ReturnType<typeof emptyStats>>();
       if (userId && tests.length) {
         const ids = tests.map((t) => t.id);
         const [submitted, inProgress] = await Promise.all([
           prisma.testAttempt.findMany({
-            where: { userId, testId: { in: ids }, status: 'SUBMITTED' },
+            where: { userId, testId: { in: ids }, status: 'SUBMITTED', ...currentAttemptFormat },
             select: { testId: true, totalScore: true },
           }),
           prisma.testAttempt.findMany({
             where: { userId, testId: { in: ids }, status: 'IN_PROGRESS' },
-            select: { testId: true },
-            distinct: ['testId'],
+            select: { testId: true, section: true },
+            distinct: ['testId', 'section'],
           }),
         ]);
         for (const row of submitted) {
-          const entry = statsByTest.get(row.testId) ?? { submittedCount: 0, bestScore: 0, hasInProgress: false };
+          const entry = statsByTest.get(row.testId) ?? emptyStats();
           entry.submittedCount += 1;
           if (typeof row.totalScore === 'number') entry.bestScore = Math.max(entry.bestScore, row.totalScore);
           statsByTest.set(row.testId, entry);
         }
         for (const row of inProgress) {
-          const entry = statsByTest.get(row.testId) ?? { submittedCount: 0, bestScore: 0, hasInProgress: false };
-          entry.hasInProgress = true;
+          const entry = statsByTest.get(row.testId) ?? emptyStats();
+          entry.inProgressSections.push(row.section);
+          if (row.section === 'FULL') entry.hasInProgress = true;
           statsByTest.set(row.testId, entry);
         }
       }
@@ -105,7 +120,7 @@ export class TestController {
             duration: t.duration,
             format: t.format,
             questionCount: t._count.questions,
-            ...(statsByTest.get(t.id) ?? { submittedCount: 0, bestScore: 0, hasInProgress: false }),
+            ...(statsByTest.get(t.id) ?? emptyStats()),
           })),
           pagination: { page: safePage, limit, total, totalPages },
         },
@@ -157,7 +172,9 @@ export class TestController {
         description: test.description,
         duration: test.duration,
         format: test.format,
-        questions: test.questions.map((tq: any) => tq.question)
+        questions: test.questions.map(({ question }) => ({
+          ...question, ...publicQuestionPresentation(test.format, question.partNumber, question.questionText, question.options),
+        })),
       };
 
       res.status(200).json({ status: 'success', success: true, data: { test: formattedTest } });
@@ -175,6 +192,43 @@ export class TestController {
   // Phase 1 (Luyện Nghe): Part Nghe (1-4) được kèm transcript để FE render karaoke,
   // A-B repeat, cloze/dictation. Phòng thi (/tests/:id, TestRoom) vẫn KHÔNG trả transcript.
   // Phase 3 (Chủ điểm): ?tags= lọc câu có giao với tags (toán tử &&), kết hợp được với difficulty.
+  static async getReadiness(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const testId = String(req.params.id);
+      const section = parseExamSection(req.query.section);
+      if (!section) { res.status(400).json({ success: false, message: 'Kỹ năng thi không hợp lệ.' }); return; }
+      const userId = req.user!.id;
+      const [test, active, published] = await Promise.all([
+        prisma.test.findUnique({
+          where: { id: testId }, select: { title: true, duration: true, format: true, status: true },
+        }),
+        prisma.testAttempt.findFirst({
+          where: { testId, userId, section, status: 'IN_PROGRESS' },
+          select: { deadlineAt: true, startedAt: true, examSnapshot: true },
+        }),
+        prisma.testVersion.findFirst({ where: { testId }, orderBy: { number: 'desc' }, select: { snapshot: true } }),
+      ]);
+      const resume = !!(test && active &&
+        (active.deadlineAt?.getTime() ?? (active.startedAt.getTime() + test.duration * 60_000)) + 30_000 >= Date.now());
+      if (!test || (test.status !== 'PUBLISHED' && !resume)) {
+        res.status(404).json({ success: false, message: 'Không tìm thấy đề thi.' });
+        return;
+      }
+      const cached = resume && active ? readSnapshot(active.examSnapshot) : null;
+      const release = published ? readSnapshot(published.snapshot) : null;
+      const exam = cached ?? (release ? sliceExam(release, section) : await readExam(prisma, testId, test, section));
+      if (!exam.questions.length) {
+        res.status(400).json({ success: false, message: 'Đề này chưa có câu hỏi cho kỹ năng đã chọn.' });
+        return;
+      }
+      const missingListening = exam.format === 'STANDARD' && !resume
+        ? exam.questions.filter(question => question.partNumber <= 4 && !question.group?.audioUrl).length : 0;
+      res.json({ success: true, data: { test: { title: exam.title, duration: exam.duration, format: exam.format, section }, resume, missingListening } });
+    } catch (error) {
+      next(error);
+    }
+  }
+
   static async getPracticeSet(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const part = Number(req.query.part);
@@ -196,29 +250,26 @@ export class TestController {
       }
       const tags = parseQueryTags(req.query.tags);
 
-      // Random bằng SQL (không load cả kho lên RAM). tags dùng toán tử overlap && của Postgres.
-      let idRows: Array<{ id: string }>;
-      if (difficulty && tags.length) {
-        idRows = await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT "id" FROM "questions"
-            WHERE "partNumber" = ${part} AND "difficulty" = ${difficulty}::"Difficulty" AND "tags" && ${tags}::text[]
-            ORDER BY RANDOM() LIMIT ${limit};`;
-      } else if (difficulty) {
-        idRows = await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT "id" FROM "questions"
-            WHERE "partNumber" = ${part} AND "difficulty" = ${difficulty}::"Difficulty"
-            ORDER BY RANDOM() LIMIT ${limit};`;
-      } else if (tags.length) {
-        idRows = await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT "id" FROM "questions"
-            WHERE "partNumber" = ${part} AND "tags" && ${tags}::text[]
-            ORDER BY RANDOM() LIMIT ${limit};`;
-      } else {
-        idRows = await prisma.$queryRaw<Array<{ id: string }>>`
-            SELECT "id" FROM "questions"
-            WHERE "partNumber" = ${part}
-            ORDER BY RANDOM() LIMIT ${limit};`;
-      }
+      const idRows = await prisma.$queryRaw<Array<{ id: string }>>`
+        SELECT question."id"
+        FROM "questions" AS question
+        WHERE question."partNumber" = ${part}
+          AND (${difficulty || null}::text IS NULL OR question."difficulty" = ${difficulty || null}::"Difficulty")
+          AND (cardinality(${tags}::text[]) = 0 OR question."tags" && ${tags}::text[])
+          AND NOT EXISTS (
+            SELECT 1 FROM "test_questions" AS link
+            JOIN "tests" AS test ON test."id" = link."testId"
+            WHERE link."questionId" = question."id"
+              AND (test."status" = 'DRAFT' OR test."format" = 'STANDARD')
+          )
+          AND NOT EXISTS (
+            SELECT 1 FROM "question_groups" AS question_group
+            JOIN "tests" AS test ON test."id" = question_group."testId"
+            WHERE question_group."id" = question."groupId"
+              AND (test."status" = 'DRAFT' OR test."format" = 'STANDARD')
+          )
+        ORDER BY RANDOM() LIMIT ${limit}
+      `;
 
       if (!idRows.length) {
         const tagSuffix = tags.length ? ` chủ điểm ${tags.join(', ')}` : '';
@@ -242,10 +293,15 @@ export class TestController {
       const order = new Map(idRows.map((row, index) => [row.id, index]));
       questions.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0));
 
+      const practiceTicket = jwt.sign(
+        { kind: 'practice-set', id: req.user!.id, questions: questions.map(({ id }) => id) },
+        getJwtSecret(),
+        { algorithm: 'HS256', expiresIn: '4h', jwtid: randomUUID() },
+      );
       res.status(200).json({
         status: 'success',
         success: true,
-        data: { partNumber: part, listeningMode: parsedMode.mode, tags, questions },
+        data: { partNumber: part, listeningMode: parsedMode.mode, tags, questions, practiceTicket },
       });
     } catch (error) {
       next(error);
@@ -287,11 +343,32 @@ export class TestController {
         inputs.push({ questionId, selectedOption: letter });
       }
 
+      let ticket: jwt.JwtPayload | null = null;
+      try {
+        if (typeof req.body.practiceTicket === 'string' && req.body.practiceTicket.length <= 4096) {
+          const decoded = jwt.verify(req.body.practiceTicket, getJwtSecret(), { algorithms: ['HS256'] });
+          if (typeof decoded === 'object') ticket = decoded;
+        }
+      } catch { /* Invalid or expired ticket. */ }
+      const allowedQuestions = ticket?.questions;
+      if (ticket?.kind !== 'practice-set' || typeof ticket.jti !== 'string' || ticket.id !== req.user!.id ||
+          !Array.isArray(allowedQuestions) || inputs.some(({ questionId }) => !allowedQuestions.includes(questionId))) {
+        res.status(403).json({ success: false, message: 'Bộ câu luyện đã hết hạn hoặc không chứa câu này. Hãy tải bộ mới.' });
+        return;
+      }
       const found = await prisma.question.findMany({
         where: { id: { in: inputs.map((a) => a.questionId) } },
-        select: { id: true, correctAnswer: true, explanation: true },
+        select: { id: true, correctAnswer: true, explanation: true, partNumber: true },
       });
-      const results = buildPracticeGradeResults(found, inputs);
+      const partByQuestion = new Map(found.map(({ id, partNumber }) => [id, partNumber]));
+      const setId = ticket.jti;
+      const results = buildPracticeGradeResults(found, inputs).map((result) => ({
+        ...result,
+        receipt: jwt.sign({
+          kind: 'practice-result', id: req.user!.id, setId, questionId: result.questionId,
+          correct: result.isCorrect, partNumber: partByQuestion.get(result.questionId), mini: ticket.mini === true,
+        }, getJwtSecret(), { algorithm: 'HS256', expiresIn: '24h' }),
+      }));
       res.status(200).json({
         status: 'success',
         success: true,

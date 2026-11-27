@@ -1,6 +1,8 @@
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
-import XLSX from 'xlsx';
+import { randomUUID } from 'node:crypto';
+import { parse } from 'csv-parse/sync';
+import { questionImportFormat } from '../middlewares/upload.middleware';
 import {
   MAX_EXPLANATION,
   MAX_QUESTION_TEXT,
@@ -394,10 +396,18 @@ const orderedLinks = await prisma.testQuestion.findMany({
         res.status(409).json({ success: false, message: standardLock });
         return;
       }
-      const workbook = XLSX.read(file.buffer, { type: 'buffer' });
-      const sheet = workbook.Sheets[workbook.SheetNames[0]];
-      if (!sheet) { res.status(400).json({ success: false, message: 'File Excel không có sheet nào.' }); return; }
-      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+      let rows: Record<string, unknown>[];
+      try {
+        const cells = questionImportFormat(file) === 'csv'
+          ? parse(file.buffer, { bom: true, max_record_size: 64_000, relax_column_count_less: true, to: 502 }) as string[][]
+          : await (await import('read-excel-file/node')).readSheet(file.buffer, 1);
+        const [header = [], ...data] = cells;
+        const fields = header.map((value) => String(value ?? '').trim());
+        rows = data.map((row) => Object.fromEntries(fields.map((field, index) => [field, row[index] ?? ''])));
+      } catch {
+        res.status(400).json({ success: false, message: 'Không đọc được file .xlsx hoặc .csv.' });
+        return;
+      }
       if (rows.length === 0) { res.status(400).json({ success: false, message: 'File Excel không có dòng nào.' }); return; }
       if (rows.length > 500) { res.status(400).json({ success: false, message: 'File tối đa 500 câu mỗi lần import.' }); return; }
 
@@ -476,34 +486,34 @@ const orderedLinks = await prisma.testQuestion.findMany({
         res.status(400).json({ success: false, message: `Có ${errors.length} dòng lỗi, chưa import dòng nào.`, data: { errors: errors.slice(0, 20), errorCount: errors.length } });
         return;
       }
-      // Ghi atomic trong 1 transaction: lỗi giữa chừng thì rollback hết, không import dở dang.
+      if (req.query.preview === 'true') {
+        res.json({ success: true, data: { count: prepared.length, titles: prepared.slice(0, 5).map((row) => row.questionText) } });
+        return;
+      }
+
       const imported = await prisma.$transaction(async (tx) => {
-        let count = 0;
-        for (const item of prepared) {
-          const question = await tx.question.create({
-            data: {
-              questionText: item.questionText,
-              partNumber: item.part,
-              options: item.options,
-              correctAnswer: item.correctAnswer,
-              explanation: item.explanation,
-              difficulty: item.difficulty,
-              tags: item.tags,
-              groupId: item.groupId,
-            },
-          });
-          const last = await tx.testQuestion.findFirst({
-            where: { testId },
-            orderBy: { orderIndex: 'desc' },
-            select: { orderIndex: true },
-          });
-          await tx.testQuestion.create({
-            data: { testId, questionId: question.id, orderIndex: (last?.orderIndex || 0) + 1 },
-          });
-          count += 1;
-        }
-        return count;
-      });
+        await tx.$queryRaw`SELECT "id" FROM "tests" WHERE "id" = ${testId} FOR UPDATE`;
+        const current = await tx.test.findUnique({ where: { id: testId }, select: { format: true, status: true } });
+        if (!current || (current.format === 'STANDARD' && current.status === 'PUBLISHED')) return null;
+        const last = await tx.testQuestion.findFirst({
+          where: { testId }, orderBy: { orderIndex: 'desc' }, select: { orderIndex: true },
+        });
+        const questions = prepared.map(({ questionText, part, options, correctAnswer, explanation, difficulty, tags, groupId }) => ({
+          id: randomUUID(), questionText, partNumber: part, options, correctAnswer, explanation, difficulty, tags, groupId,
+        }));
+        await tx.question.createMany({ data: questions });
+        await tx.testQuestion.createMany({
+          data: questions.map(({ id }, index) => ({ testId, questionId: id, orderIndex: (last?.orderIndex ?? 0) + index + 1 })),
+        });
+        await tx.auditLog.create({
+          data: { actorId: req.user!.id, action: 'TEST_QUESTIONS_IMPORTED', entity: 'Test', entityId: testId, metadata: { count: questions.length } },
+        });
+        return questions.length;
+      }, { timeout: 20_000 });
+      if (imported === null) {
+        res.status(409).json({ success: false, message: 'Đề thi đã thay đổi trạng thái. Vui lòng tải lại.' });
+        return;
+      }
       res.status(201).json({ success: true, data: { imported } });
     } catch (error: any) {
       fail(res, `Lỗi importQuestionsFromExcel: ${error?.message}`, 'File Excel không hợp lệ.');

@@ -1,5 +1,5 @@
 /** Validator dùng chung cho Question / QuestionGroup / Test (tránh mỗi controller một kiểu). */
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../generated/prisma/client';
 
 export const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 export type OptionLetter = (typeof OPTION_LETTERS)[number];

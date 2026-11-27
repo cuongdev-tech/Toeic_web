@@ -1,15 +1,19 @@
+import 'dotenv/config';
+import { randomUUID } from 'node:crypto';
 import express, { Application, Request, Response } from 'express';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import masterRouter from './routes/index';
 import { errorHandler } from './middlewares/error.middleware';
 import { prisma } from './config/prisma';
 import path from 'node:path';
 
-dotenv.config();
 
 const app: Application = express();
-app.set('trust proxy', 1);
+const proxyHops = Number(process.env.TRUST_PROXY_HOPS ?? 0);
+if (!Number.isInteger(proxyHops) || proxyHops < 0 || proxyHops > 8) {
+  throw new Error('TRUST_PROXY_HOPS phải là số nguyên từ 0 đến 8.');
+}
+app.set('trust proxy', proxyHops || false);
 
 // Fail-closed CORS: production bắt buộc có FRONTEND_URL, không mở LAN bừa.
 // Dev chỉ nới cho localhost/LAN, không mở mọi Origin (tránh deploy quên NODE_ENV là hở).
@@ -29,8 +33,24 @@ const allowedOrigins = configuredOrigins.length > 0
 const isLocalOrigin = (origin: string) =>
   /^https?:\/\/(localhost|127\.0\.0\.1|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[0-1])\.\d+\.\d+)(:\d+)?$/.test(origin);
 
+app.use((req, res, next) => {
+  const requestId = randomUUID();
+  const started = Date.now();
+  res.setHeader('X-Request-Id', requestId);
+  if (isProd) {
+    res.on('finish', () => {
+      console.info(JSON.stringify({
+        requestId, method: req.method, route: typeof req.route?.path === 'string' ? req.route.path : null,
+        status: res.statusCode, durationMs: Date.now() - started,
+      }));
+    });
+  }
+  next();
+});
+
 app.use(
   cors({
+    exposedHeaders: ['Retry-After', 'X-Request-Id'],
     origin: (origin, callback) => {
       // Cho qua request không có Origin (curl, mobile app, health check)
       if (!origin) return callback(null, true);
@@ -51,6 +71,12 @@ app.use('/uploads', express.static(path.join(process.cwd(), 'public', 'uploads')
   index: false,
   maxAge: '7d',
   // Chặn MIME-sniffing: file .png chứa HTML cũng chỉ serve đúng image/png, không render.
+  setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
+}));
+app.use('/exam-media', express.static(path.join(process.cwd(), 'public', 'exam-media'), {
+  dotfiles: 'deny',
+  index: false,
+  maxAge: '7d',
   setHeaders: (res) => res.setHeader('X-Content-Type-Options', 'nosniff'),
 }));
 

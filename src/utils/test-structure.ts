@@ -1,4 +1,4 @@
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { prisma } from '../config/prisma';
 import { StructureReport, buildStructureReport } from './toeic-standard';
 

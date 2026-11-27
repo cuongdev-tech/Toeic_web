@@ -1,12 +1,15 @@
 import React from 'react';
 import { CheckCircle2, RotateCw, Volume2, XCircle } from 'lucide-react';
 import { cn } from '../lib/utils';
+import { resolveMediaUrl } from '../lib/api';
 
 export interface FlashcardItem {
   id: string;
   word: string;
   meaning: string;
   status: number;
+  audioUrl?: string | null;
+  example?: string | null;
 }
 
 interface FlashcardProps {
@@ -83,7 +86,7 @@ export default function Flashcard({
             <h2 className="text-4xl sm:text-5xl font-semibold text-slate-900 break-words leading-tight">
               {card.word}
             </h2>
-            {onPronounce && (
+            {!card.audioUrl && onPronounce && (
               <button
                 type="button"
                 aria-label={`Nghe phát âm từ ${card.word}`}
@@ -106,12 +109,14 @@ export default function Flashcard({
               {card.meaning}
             </h2>
             <p className="text-sm text-slate-400">{card.word}</p>
+            {card.example && <p className="max-h-20 overflow-auto text-sm italic text-slate-700">{card.example}</p>}
             <p className="text-xs text-slate-400 flex items-center justify-center gap-1.5">
               <RotateCw className="w-3.5 h-3.5" /> Chạm để lật lại
             </p>
           </div>
         </div>
       </div>
+      {card.audioUrl && <audio key={card.id} controls preload="none" className="w-full" src={resolveMediaUrl(card.audioUrl)} />}
 
       {/* Hai nút đánh giá — luôn 2 cột để ngón cái dễ với, cao >= 48px */}
       <div className="grid grid-cols-2 gap-3">

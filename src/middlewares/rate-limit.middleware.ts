@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { prisma } from '../config/prisma';
 import { Request, Response, NextFunction } from 'express';
 
 interface Bucket {
@@ -7,6 +9,8 @@ interface Bucket {
 
 const buckets = new Map<string, Bucket>();
 const MAX_BUCKETS = 5000;
+const sharedStore = process.env.RATE_LIMIT_STORE === 'postgres';
+const bucketKey = (key: string) => createHash('sha256').update(key).digest('hex');
 
 function sweepExpired(now: number): void {
   for (const [key, bucket] of buckets) {
@@ -22,7 +26,14 @@ function sweepExpired(now: number): void {
 }
 
 // Dọn bucket hết hạn định kỳ để không đợi đến khi vượt 5000 mới sweep.
-setInterval(() => sweepExpired(Date.now()), 5 * 60 * 1000).unref?.();
+setInterval(() => {
+  if (!sharedStore) {
+    sweepExpired(Date.now());
+    return;
+  }
+  void prisma.rateLimitBucket.deleteMany({ where: { resetAt: { lte: new Date() } } })
+    .catch((error) => console.error('[Rate limit cleanup]', error));
+}, 5 * 60 * 1000).unref();
 
 interface LimitOptions {
   windowMs: number;
@@ -41,40 +52,55 @@ function clientKey(req: Request): string {
 export function createRateLimit(options: LimitOptions) {
   const { windowMs, max, message } = options;
   const keyOf = options.keyOf ?? ((req: Request) => `${clientKey(req)}:${req.path}`);
-  return (req: Request, res: Response, next: NextFunction): void => {
+  return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     const now = Date.now();
-    if (buckets.size > MAX_BUCKETS) sweepExpired(now);
     const key = keyOf(req);
-    const current = buckets.get(key);
-
-    if (!current || current.resetAt <= now) {
-      buckets.set(key, { count: 1, resetAt: now + windowMs });
-      next();
-      return;
+    let bucket: Bucket;
+    if (sharedStore) {
+      try {
+        const [row] = await prisma.$queryRaw<{ count: number; resetAt: Date }[]>`
+          INSERT INTO "rate_limit_buckets" ("key", "count", "resetAt")
+          VALUES (${bucketKey(key)}, 1, ${new Date(now + windowMs)})
+          ON CONFLICT ("key") DO UPDATE SET
+            "count" = CASE WHEN "rate_limit_buckets"."resetAt" <= ${new Date(now)}
+              THEN 1 ELSE LEAST("rate_limit_buckets"."count" + 1, ${max + 1}) END,
+            "resetAt" = CASE WHEN "rate_limit_buckets"."resetAt" <= ${new Date(now)}
+              THEN EXCLUDED."resetAt" ELSE "rate_limit_buckets"."resetAt" END
+          RETURNING "count", "resetAt"
+        `;
+        bucket = { count: row.count, resetAt: row.resetAt.getTime() };
+      } catch (error) {
+        console.error('[Rate limit]', error);
+        res.status(503).json({ success: false, message: 'Không thể xử lý yêu cầu lúc này.' });
+        return;
+      }
+    } else {
+      if (buckets.size > MAX_BUCKETS) sweepExpired(now);
+      const current = buckets.get(key);
+      bucket = !current || current.resetAt <= now
+        ? { count: 1, resetAt: now + windowMs }
+        : { ...current, count: Math.min(current.count + 1, max + 1) };
+      buckets.set(key, bucket);
     }
-
-    if (current.count >= max) {
-      const retryAfter = Math.max(1, Math.ceil((current.resetAt - now) / 1000));
-      res.setHeader('Retry-After', String(retryAfter));
+    if (bucket.count > max) {
+      res.setHeader('Retry-After', String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
       res.status(429).json({ success: false, message: message || 'Quá nhiều lần thử. Vui lòng thử lại sau.' });
       return;
     }
-
-    current.count += 1;
     next();
   };
 }
 
-/** Xóa bucket của limiter IP+path khi thao tác thành công (user hợp lệ không bị khóa oan). */
-export function clearRateLimit(req: Request, options?: { keepIp?: boolean }): void {
-  // keepIp (dùng ở login): giữ counter IP để xen kẽ "login đúng 1 lần" không reset được
-  // quá trình brute-force; bucket email của chính email vừa thành công vẫn được xóa.
-  if (!options?.keepIp) {
-    buckets.delete(`${clientKey(req)}:${req.path}`);
-  }
-  // Xóa kèm bucket per-email của chính email vừa đăng nhập thành công (không đụng bucket email khác).
+export async function clearRateLimit(req: Request, options?: { keepIp?: boolean }): Promise<void> {
+  const keys = options?.keepIp ? [] : [`${clientKey(req)}:${req.path}`];
   const email = typeof req.body?.email === 'string' ? req.body.email.toLowerCase().trim() : '';
-  if (email) buckets.delete(`login-email:${email}`);
+  if (email) keys.push(`login-email:${email}`);
+  if (sharedStore) {
+    await prisma.rateLimitBucket.deleteMany({ where: { key: { in: keys.map(bucketKey) } } })
+      .catch((error) => console.error('[Rate limit reset]', error));
+  } else {
+    keys.forEach((key) => buckets.delete(key));
+  }
 }
 
 const MIN15 = 15 * 60 * 1000;

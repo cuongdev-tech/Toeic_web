@@ -1,0 +1,164 @@
+Community room notice
+--
+Marlow Community Centre has opened a small recording room for residents. Reservations can be made in person from Monday to Saturday. Tuesday and Thursday evening slots are reserved for groups of three or more. The room has a microphone and a computer, but users should bring a USB drive to save their recordings. Anyone who has not used the room before must attend a 15-minute orientation before their first session. Call the centre at least one day in advance if you need to cancel.
+--
+How are reservations made?|In person.|Through a mobile app.|By email.|By post.|Reservations can be made in person.
+Who can reserve a Tuesday evening slot?|A group of at least three people.|Only first-time users.|Any individual resident.|Only employees.|Hai buổi tối được dành cho nhóm từ ba người.
+What should users provide themselves?|A USB drive.|A computer.|A microphone.|A set of chairs.|Thiết bị ở phòng có sẵn, người dùng mang USB.
+What is required before a first session?|A brief orientation.|A written examination.|A reference letter.|A membership payment.|Lần đầu phải dự hướng dẫn 15 phút.
+%%
+Order collection email
+--
+To: Morgan Lee
+Subject: Your order 3417
+
+Your replacement lampshade has arrived at our Maple Street shop. The previous shade had a silver fitting, but the replacement has a black one. Both fit the same lamp. Please collect the shade by Friday, October 9. If you are unable to come by then, reply to this email and we can hold it for one more week. We recommend bringing the lamp base to the shop so an assistant can check the fit.
+--
+Why was the email sent?|To say an item is ready for collection.|To advertise a new shop.|To request a payment.|To report a shipping delay.|Email thông báo chiếc chụp đèn đã về cửa hàng.
+What is different about the replacement?|The color of its fitting.|The shape of its shade.|Its size.|Its price.|Phụ kiện chuyển từ màu bạc sang màu đen.
+How can the customer extend the collection period?|By replying to the email.|By calling the manufacturer.|By mailing the receipt.|By submitting an online review.|Cửa hàng sẽ giữ thêm một tuần nếu khách trả lời email.
+What does the shop suggest bringing?|The lamp base.|The original packaging.|A spare fitting.|A photo ID.|Mang đế đèn để nhân viên kiểm tra độ vừa.
+%%
+Weekend market jobs
+--
+WEEKEND MARKET ASSISTANT
+
+The Cedar Street Market is hiring two assistants for June and July. The main duties are opening stall gates, answering visitor questions, and collecting reusable cups at closing. Shifts are Saturday mornings and Sunday afternoons. Prior market experience is helpful, and all successful applicants receive two hours of paid training. Send a short introduction to Hiring by May 18. Interviews will take place the following week.
+--
+What is one duty of the position?|Collecting reusable cups.|Cooking food for vendors.|Designing stall signs.|Delivering customer orders.|Thu gom cốc tái sử dụng được liệt kê trong nhiệm vụ.
+When are Sunday shifts?|In the afternoon.|In the morning.|Late at night.|At noon only.|Thông báo ghi Sunday afternoons.
+What is offered to successful applicants?|Paid training.|Free travel for a month.|A full-time contract.|A parking permit.|Người được chọn có hai giờ đào tạo được trả tiền.
+What should applicants send by May 18?|A short introduction.|An invoice.|A shift timetable.|A vendor permit.|Thông báo yêu cầu gửi lời giới thiệu ngắn.
+%%
+Bike shelter update
+--
+BUILDING NEWS
+
+The bicycle shelter beside the garden will be closed from July 6 to July 8 while a new door is fitted. Alternative racks are available under the east staircase. To make room, maintenance staff will remove any abandoned locks on July 4. Cyclists who will be away that week should speak with Caretaker Rosa before leaving a bicycle by the garden. If the work finishes early, residents will be notified through the building app.
+--
+What work is planned?|A door will be installed.|A staircase will be painted.|A garden will be widened.|A lift will be replaced.|Cửa mới sẽ được lắp cho khu để xe.
+Where are temporary racks located?|Under the east staircase.|Beside the garden.|Behind the lift.|Near the main road.|Thông báo chỉ vị trí dưới cầu thang phía đông.
+When will abandoned locks be removed?|July 4.|July 6.|July 8.|July 10.|Nhân viên sẽ dọn khóa bỏ lại vào 4/7.
+How will an early completion be announced?|In the building app.|On local radio.|By mail.|During a meeting.|Cư dân sẽ nhận thông báo qua app của tòa nhà.
+%%
+New workshop series
+--
+Greenfield Glass Studio is offering a four-week introductory course. Classes meet on Wednesday evenings, and each class includes a short demonstration and a supervised exercise. The course fee includes the glass, tools, and materials used during class. Students should wear closed shoes. A Tuesday daytime course will open if at least eight people join the waiting list. To ask about accessibility, contact the studio before registering.
+--
+When are the scheduled classes held?|Wednesday evenings.|Tuesday mornings.|Friday afternoons.|Saturday evenings.|Lịch chính thức là tối thứ Tư.
+What is included in the fee?|Materials used during class.|A pair of shoes.|A meal.|Transportation.|Học phí bao gồm kính, dụng cụ và vật liệu.
+What should students wear?|Closed shoes.|An apron from home.|A uniform.|A special hat.|Học viên được yêu cầu mang giày kín.
+What is needed for an additional course to open?|At least eight names on a waiting list.|An additional studio.|A lower fee.|A new type of glass.|Lớp ban ngày thứ Ba mở nếu đủ tám người chờ.
+%%
+Package pickup notice
+--
+Packages that do not fit in a locker are taken to the service desk on the first floor. Collect them from 8 a.m. to 6 p.m. on weekdays. If someone else will collect a parcel for you, forward the collection code to them. Unclaimed packages are returned to the carrier after five business days.
+--
+Where are large packages kept?|At the service desk.|At the main gate.|On the second floor.|At a warehouse.|Kiện không vừa tủ được chuyển đến quầy dịch vụ.
+What does a person collecting for someone else need?|A collection code.|A locker key.|A carrier uniform.|A printed address label.|Người nhận hộ cần mã lấy bưu kiện.
+What happens after five business days?|Unclaimed packages are returned to the carrier.|The desk extends its hours.|Unclaimed packages move to the lockers.|A pickup fee is charged.|Bưu kiện chưa nhận được trả về cho đơn vị giao hàng.
+%%
+Furniture trade-in
+--
+Ridge Furniture will accept used desks as trade-ins through the end of August. Desks must be fully assembled and in safe working condition. Staff will inspect an item at the rear entrance and issue a voucher. The voucher can be used for furniture purchases in the shop, and remains valid for 60 days. It cannot be used for delivery charges.
+--
+Which items are accepted?|Used desks.|Used lamps.|Folding screens.|Office chairs.|Chương trình nhận bàn làm việc đã qua sử dụng.
+Where will an item be inspected?|At the rear entrance.|At the payment counter.|Inside a delivery van.|In a customer's home.|Nhân viên kiểm tra tại lối vào phía sau.
+What cannot be paid for with the voucher?|Delivery.|A desk.|A chair.|A bookcase.|Phiếu dùng để mua nội thất tại cửa hàng, trừ phí giao hàng.
+%%
+Front desk email
+--
+To: All team leads
+Subject: Visitor sign-in on Friday
+
+Several suppliers are arriving on Friday for product demonstrations. Please send the names of your guests by 3 p.m. Thursday. On Friday, guests must show identification to receive a temporary pass. After leaving, they should return it to the tray on the reception counter. Team leads do not need to escort visitors to Hall B because signs will be posted in the lobby.
+--
+Why are the suppliers visiting?|To give product demonstrations.|To collect old equipment.|To complete tax forms.|To interview employees.|Email nói các nhà cung cấp đến để giới thiệu sản phẩm.
+When should team leads provide the names?|By 3 p.m. Thursday.|By noon Friday.|During Friday's session.|By 3 p.m. Wednesday.|Hạn gửi danh sách là 3 giờ chiều thứ Năm.
+What should visitors do with their passes when leaving?|Return them to a tray.|Leave them in Hall B.|Mail them to the supplier.|Give them to a security officer downstairs.|Thẻ tạm được trả vào khay tại quầy lễ tân.
+%%
+Workshop booking and reply
+--
+DOCUMENT 1 — MAKERS LAB BOOKING
+Room 1 seats up to 12 and has a projector. Room 2 seats up to 20 and has a whiteboard. Saturday bookings start at either 9 a.m. or 1 p.m. Equipment requests are due two working days before the booking. Projectors can be rented separately for $15 in rooms that do not have one.
+
+DOCUMENT 2 — EMAIL FROM LINA TO BOOKINGS
+Our paper design club expects 17 people for Saturday. We need the early slot and a projector to show the templates. We will bring our own scissors and paper. Please confirm the charge for the projector and let me know which entrance to use.
+--
+Which room can hold the club?|Room 2.|Room 1.|Either room.|Neither room.|Chỉ Room 2 chứa được ít nhất 17 người.
+What start time does the club request?|9 a.m.|1 p.m.|11 a.m.|3 p.m.|Early slot là khung 9 giờ trong hai lựa chọn.
+How much is the projector rental?|$15.|$12.|$17.|$20.|Room 2 thiếu máy chiếu. Thuê thêm giá 15 đô la.
+Which item will the club provide?|Scissors.|A projector.|A whiteboard.|Extra chairs.|Lina nói câu lạc bộ tự mang kéo và giấy.
+What other information does Lina ask for?|The entrance to use.|The address of a supplier.|The size of the templates.|The building's closing time.|Lina muốn biết vào bằng lối nào.
+%%
+Luggage policy and customer request
+--
+DOCUMENT 1 — COACH LUGGAGE POLICY
+Every adult ticket includes one hold bag up to 20 kg. An additional hold bag costs $18 if booked online by the evening before departure, or $25 at the terminal. Folding mobility aids are transported free and do not count as hold bags.
+
+DOCUMENT 2 — CUSTOMER CHAT
+Arun: I have an adult ticket for Friday morning. My suitcase weighs 16 kg and I also have a second case weighing 12 kg. I will bring my folding walking frame. Can I add the second case now? It's Thursday afternoon.
+Agent: Yes. Open My Trips, enter your ticket reference, and select Add a bag.
+--
+How much should Arun pay for an extra bag online?|$18.|$12.|$20.|$25.|Arun thêm hành lý trên mạng trước tối hôm trước nên giá 18 đô.
+Which item is free to carry separately?|The folding walking frame.|The second case.|A suitcase over 20 kg.|A return ticket.|Dụng cụ hỗ trợ di chuyển gấp được miễn phí.
+What is the maximum weight of the included bag?|20 kg.|12 kg.|16 kg.|25 kg.|Chính sách đặt giới hạn 20 kg.
+Where should Arun add the bag?|In My Trips.|At the terminal desk only.|By emailing the driver.|On a paper form.|Nhân viên hướng dẫn mở My Trips.
+On which day will Arun depart?|Friday.|Thursday.|Saturday.|Sunday.|Khách nói vé đi vào sáng thứ Sáu.
+%%
+Inventory list and note from a buyer
+--
+DOCUMENT 1 — SHOWROOM INVENTORY
+Oak side table — finish: natural — 3 in stock — delivery on Mondays
+Beech side table — finish: white — 2 in stock — delivery on Wednesdays
+Pine side table — finish: gray — back in stock on the 18th — delivery on Fridays
+
+DOCUMENT 2 — MESSAGE FROM TOMO
+The hotel chose the white table for two renovated guest rooms. Please order one per room. The rooms reopen on Thursday, so we need the tables before then. I will be at the hotel to sign for the delivery.
+--
+Which table should be ordered?|The beech table.|The oak table.|The pine table.|A black table.|Mẫu beech là mẫu có màu trắng.
+How many tables should be ordered?|Two.|One.|Three.|Four.|Có hai phòng và mỗi phòng cần một bàn.
+On which day should delivery take place?|Wednesday.|Monday.|Thursday.|Friday.|Mẫu beech giao thứ Tư, trước lúc mở lại.
+When will the gray table be back in stock?|On the 18th.|On the 2nd.|On the 3rd.|On the 20th.|Danh sách ghi bàn màu xám có lại ngày 18.
+Who will sign for the delivery?|Tomo.|A showroom manager.|A guest.|A driver.|Người viết nói sẽ ở khách sạn để ký nhận.
+%%
+Restaurant reservation, menu, and update
+--
+DOCUMENT 1 — RESERVATION
+Date: July 14. Time: 6 p.m. Guests: eight. Private dining room.
+
+DOCUMENT 2 — SET MENU
+Option A: tomato soup, chicken with rice, fruit.
+Option B: carrot salad, bean stew with bread, fruit.
+Set menus include water. Tea and coffee can be ordered separately. Menu choices are due by noon the day before the reservation.
+
+DOCUMENT 3 — MESSAGE FROM THE HOST
+Two guests prefer a meal without meat. Please order the bean stew for them and the chicken for everyone else. One person will arrive at 6:30. The restaurant says it can hold that person's meal if we tell the server when we sit down.
+--
+How many guests will have chicken?|Six.|Two.|Seven.|Eight.|Tám người trừ hai phần đậu bằng sáu.
+Which starter comes with the bean stew?|Carrot salad.|Tomato soup.|Fruit.|Bread with cheese.|Carrot salad là món khai vị của option B.
+What beverage is included?|Water.|Tea.|Coffee.|Juice.|Set menu đã gồm nước.
+By when are menu choices due?|Noon on July 13.|6 p.m. on July 14.|Noon on July 14.|6:30 p.m. on July 13.|Hạn là trưa ngày trước buổi ăn.
+What should guests tell the server when seated?|One person will arrive late.|They want a different dining room.|They need a lower price.|Two guests have canceled.|Nhà hàng sẽ giữ đồ ăn nếu được báo về khách đến muộn.
+%%
+Repair day schedule, supplies, and volunteer note
+--
+DOCUMENT 1 — SCHEDULE
+9:00 a.m. Registration (Lobby)
+9:30 a.m. Clothing repair (Room A)
+10:15 a.m. Bicycle checks (Courtyard)
+11:00 a.m. Small appliance checks (Room B)
+
+DOCUMENT 2 — SUPPLY CHECKLIST
+Clothing: spare fabric and scissors supplied. Bring the damaged item.
+Bicycles: pumps supplied. Bring a compatible inner tube if replacing one.
+Appliances: test leads supplied. Bring the power cable.
+
+DOCUMENT 3 — MESSAGE TO VOLUNTEERS
+Rain is expected. The bicycle activity has moved to the covered loading bay and still starts at its original time. Please direct participants there once they've registered. Everything else remains as scheduled.
+--
+Where are the bicycle checks now held?|The covered loading bay.|The courtyard.|The lobby.|Room B.|Tin nhắn cập nhật chuyển hoạt động sang khu bốc dỡ có mái.
+When does the bicycle activity begin?|10:15 a.m.|9:00 a.m.|9:30 a.m.|11:00 a.m.|Giờ giữ nguyên theo lịch, 10:15.
+What should cyclists bring if replacing an inner tube?|A compatible inner tube.|A pump.|Scissors.|A power cable.|Danh sách yêu cầu tự mang săm tương thích nếu cần thay.
+What should people do before going to an activity?|Register in the lobby.|Use the rear gate.|Pick up a new bicycle.|Pay at the courtyard.|Hướng dẫn yêu cầu khách đăng ký trước, địa điểm là sảnh.
+Which activity takes place in Room B?|Small appliance checks.|Clothing repair.|Bicycle checks.|Registration.|Lịch ghi kiểm tra thiết bị điện nhỏ ở Room B.

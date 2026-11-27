@@ -1,7 +1,9 @@
+import { saveWord } from '../lib/pending-vocab';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { fetchApi } from '../lib/api';
+import { fetchApi, resolveMediaUrl } from '../lib/api';
 import { letterOf, parseOptionsList as parseOptions, stripPrefix as stripOptionPrefix } from '../lib/options';
+import { QuestionReport, ReviewMetrics, type Comparison } from '../components/ExamReviewExtras';
 import {
   ChevronLeft,
   CheckCircle2,
@@ -37,13 +39,17 @@ interface ReviewDetail {
   audioUrl?: string;
   passageText?: string;
   imageUrl?: string;
+  transcript?: { text: string; startTime: number; endTime: number }[];
   vocabWords?: LinkedWord[];
 }
 
 interface ReviewData {
-  listeningScore: number;
-  readingScore: number;
-  totalScore: number;
+  listeningScore: number | null;
+  readingScore: number | null;
+  totalScore: number | null;
+  section?: 'FULL' | 'LISTENING' | 'READING';
+  partSeconds?: Record<string, number>;
+  comparisons?: Comparison[];
   cheatCount: number;
   isLate?: boolean;
   details: ReviewDetail[];
@@ -114,7 +120,7 @@ export default function TestReview() {
     }
     let worst: { part: number; pct: number } | null = null;
     for (const [part, s] of stats) {
-      if (s.total < 3) continue;
+      if (s.correct === s.total) continue;
       const pct = Math.round((s.correct / s.total) * 100);
       if (!worst || pct < worst.pct) worst = { part, pct };
     }
@@ -164,13 +170,10 @@ export default function TestReview() {
     if (!word || !meaning || vocabSaving) return;
     setVocabSaving(true);
     try {
-      await fetchApi('/vocab', { method: 'POST', body: JSON.stringify({ word, meaning }) });
-    } catch {
-      // Offline: xếp hàng đồng bộ lại khi vào trang Vocab (cùng key với TestRoom).
-      try {
-        const pending = JSON.parse(localStorage.getItem('toeic-pending-vocab') || '[]');
-        localStorage.setItem('toeic-pending-vocab', JSON.stringify([...pending, { word, meaning }]));
-      } catch { /* localStorage đầy/khóa: bỏ qua, vẫn đánh dấu đã lưu */ }
+      if (await saveWord({ word, meaning }) === 'pending') window.alert('Từ vựng đang chờ đồng bộ.');
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Không lưu được từ vựng.');
+      return;
     } finally {
       setVocabSaving(false);
     }
@@ -186,12 +189,10 @@ export default function TestReview() {
     if (savedVocabIds.has(key) || vocabSaving) return;
     setVocabSaving(true);
     try {
-      await fetchApi('/vocab', { method: 'POST', body: JSON.stringify({ word: linked.word, meaning: linked.meaning }) });
-    } catch {
-      try {
-        const pending = JSON.parse(localStorage.getItem('toeic-pending-vocab') || '[]');
-        localStorage.setItem('toeic-pending-vocab', JSON.stringify([...pending, { word: linked.word, meaning: linked.meaning }]));
-      } catch { /* bỏ qua, vẫn đánh dấu đã lưu */ }
+      if (await saveWord({ word: linked.word, meaning: linked.meaning, ...(linked.example ? { example: linked.example } : {}) }) === 'pending') window.alert('Từ vựng đang chờ đồng bộ.');
+    } catch (error) {
+      window.alert(error instanceof Error ? error.message : 'Không lưu được từ vựng.');
+      return;
     } finally {
       setVocabSaving(false);
     }
@@ -233,18 +234,18 @@ export default function TestReview() {
         <section className="hero hero-indigo !p-6 sm:!p-8">
           <p className="hero-eyebrow text-center">Kết quả bài vừa làm</p>
           <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mt-4">
-            <div className="flex flex-col items-center justify-center p-4 bg-primary-50 rounded-xl border border-primary-100">
+            {(!data.section || data.section === 'FULL') && <div className="flex flex-col items-center justify-center p-4 bg-primary-50 rounded-xl border border-primary-100">
               <span className="text-sm font-semibold text-primary-600 mb-1">Tổng điểm</span>
-              <span className="text-4xl font-semibold text-primary-900">{data.totalScore}<span className="text-lg text-primary-400 font-medium">/990</span></span>
-            </div>
-            <div className="flex flex-col items-center justify-center p-4 bg-score-listening-soft rounded-inner border border-info-100">
+              <span className="text-4xl font-semibold text-primary-900">{data.totalScore ?? '—'}<span className="text-lg text-primary-400 font-medium">/990</span></span>
+            </div>}
+            {data.section !== 'READING' && <div className="flex flex-col items-center justify-center p-4 bg-score-listening-soft rounded-inner border border-info-100">
               <span className="text-sm font-semibold text-score-listening mb-1">Listening</span>
-              <span className="text-3xl font-semibold text-score-listening-ink">{data.listeningScore}<span className="text-base text-score-listening font-medium">/495</span></span>
-            </div>
-            <div className="flex flex-col items-center justify-center p-4 bg-score-reading-soft rounded-inner border border-success-100">
+              <span className="text-3xl font-semibold text-score-listening-ink">{data.listeningScore ?? '—'}<span className="text-base text-score-listening font-medium">/495</span></span>
+            </div>}
+            {data.section !== 'LISTENING' && <div className="flex flex-col items-center justify-center p-4 bg-score-reading-soft rounded-inner border border-success-100">
               <span className="text-sm font-semibold text-score-reading mb-1">Reading</span>
-              <span className="text-3xl font-semibold text-score-reading-ink">{data.readingScore}<span className="text-base text-score-reading font-medium">/495</span></span>
-            </div>
+              <span className="text-3xl font-semibold text-score-reading-ink">{data.readingScore ?? '—'}<span className="text-base text-score-reading font-medium">/495</span></span>
+            </div>}
             <div className={`flex flex-col items-center justify-center p-4 rounded-xl border ${data.cheatCount > 0 ? 'bg-danger-50 border-danger-100' : 'bg-slate-50 border-slate-100'}`}>
               <div className="flex items-center gap-1 mb-1">
                 {data.cheatCount > 0 && <AlertTriangle className="w-4 h-4 text-danger-600" />}
@@ -277,7 +278,7 @@ export default function TestReview() {
               Xem phân tích điểm yếu
             </button>
             {worstPart && (
-              <button onClick={() => navigate(`/practice?part=${worstPart.part}`)} className="btn-secondary flex-1" title={`Part ${worstPart.part} đúng ${worstPart.pct}% ở bài này`}>
+              <button onClick={() => navigate(`/mini-test?part=${worstPart.part}&count=5&mode=wrong&attempt=${encodeURIComponent(attemptId ?? '')}`)} className="btn-secondary flex-1" title={`Part ${worstPart.part} đúng ${worstPart.pct}% ở bài này`}>
                 <Dumbbell className="w-4 h-4" />
                 Luyện Part {worstPart.part} ngay
               </button>
@@ -285,6 +286,8 @@ export default function TestReview() {
           </div>
         </section>
 
+        <ReviewMetrics details={data.details} partSeconds={data.partSeconds} comparisons={data.comparisons}
+          section={data.section ?? 'FULL'} scores={data} />
         {retryMode ? (
           /* CHẾ ĐỘ LUYỆN LẠI CÂU SAI */
           <section className="space-y-6">
@@ -448,15 +451,22 @@ export default function TestReview() {
                     {q.audioUrl && (
                       <div className="mb-6">
                         <audio controls controlsList="nodownload" className="w-full h-12 outline-none">
-                          <source src={q.audioUrl} type="audio/mpeg" />
+                          <source src={resolveMediaUrl(q.audioUrl)} />
                           Trình duyệt của bạn không hỗ trợ thẻ audio.
                         </audio>
                       </div>
                     )}
 
+                    {Array.isArray(q.transcript) && q.transcript.length > 0 && <details className="mb-4 text-sm">
+                      <summary className="cursor-pointer font-medium">Transcript</summary>
+                      <ul className="mt-2 list-disc space-y-1 pl-5">
+                        {q.transcript.filter(line => typeof line?.text === 'string').map((line, index) =>
+                          <li key={index}>{line.text}</li>)}
+                      </ul>
+                    </details>}
                     {q.imageUrl && (
                       <div className="mb-6 flex justify-center">
-                        <img src={q.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-xl border border-slate-200 shadow-sm" />
+                        <img src={resolveMediaUrl(q.imageUrl)} alt="Hình minh họa" className="max-w-full h-auto rounded-xl border border-slate-200 shadow-sm" />
                       </div>
                     )}
 
@@ -575,9 +585,10 @@ export default function TestReview() {
                     )}
                   </div>
 
+                  {attemptId && <div className="ml-14"><QuestionReport attemptId={attemptId} questionId={q.questionId} /></div>}
                   {(q.vocabWords || []).length > 0 && (
                     <div className="mt-3 ml-14 flex flex-wrap items-center gap-1.5">
-                      <span className="text-xs text-slate-400 mr-1">Từ vựng trong câu:</span>
+                      <span className="text-xs text-slate-500 mr-1">{q.isCorrect ? 'Từ vựng trong câu' : 'Từ gợi ý từ câu sai'}</span>
                       {(q.vocabWords || []).map((w) => {
                         const wkey = `${q.questionId}:${w.id}`;
                         const done = savedVocabIds.has(wkey);

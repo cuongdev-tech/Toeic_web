@@ -1,11 +1,13 @@
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Mail, Lock, ArrowRight, Loader2, AlertCircle, Flame, BookOpen, BarChart3 } from 'lucide-react';
-import { fetchApi, setSession } from '../lib/api';
+import { ApiError, fetchApi, setSession } from '../lib/api';
 
 export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [otp, setOtp] = useState('');
+  const [requiresOtp, setRequiresOtp] = useState(false);
   const [remember, setRemember] = useState(true);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -24,7 +26,7 @@ export default function Login() {
       setLoading(true);
       const res = await fetchApi('/auth/login', {
         method: 'POST',
-        body: JSON.stringify({ email: email.trim(), password }),
+        body: JSON.stringify({ email: email.trim(), password, otp: requiresOtp ? otp : undefined }),
       });
 
       const finalToken = res.token || res.data?.token;
@@ -45,6 +47,10 @@ export default function Login() {
         setError(res.message || 'Đăng nhập chưa được, kiểm tra lại giúp mình.');
       }
     } catch (err: any) {
+      if (err instanceof ApiError && err.code === 'OTP_REQUIRED') {
+        setRequiresOtp(true);
+        setOtp('');
+      }
       setError(err.message || 'Đăng nhập chưa được, thử lại sau chút nha.');
     } finally {
       setLoading(false);
@@ -93,7 +99,7 @@ export default function Login() {
                     <Mail className="h-5 w-5 text-slate-400" />
                   </div>
                   <input id="email" name="email" type="email" autoComplete="email" required value={email}
-                    onChange={(e) => setEmail(e.target.value)} className="input pl-10" placeholder="ban@example.com" />
+                    onChange={(e) => { setEmail(e.target.value); setRequiresOtp(false); setOtp(''); }} className="input pl-10" placeholder="ban@example.com" />
                 </div>
               </div>
               <div>
@@ -108,6 +114,10 @@ export default function Login() {
               </div>
             </div>
 
+            {requiresOtp && <label className="block text-sm font-medium">Mã từ ứng dụng xác thực
+              <input className="input mt-1" autoFocus value={otp} inputMode="numeric" autoComplete="one-time-code"
+                onChange={event => setOtp(event.target.value.replace(/\D/g, '').slice(0, 6))} pattern="[0-9]{6}" required />
+            </label>}
             <div className="flex items-center justify-between">
               <label htmlFor="remember-me" className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
                 <input id="remember-me" type="checkbox" checked={remember} onChange={(e) => setRemember(e.target.checked)}

@@ -1,6 +1,7 @@
+import { resolveMediaUrl } from '../lib/api';
 import React, { useEffect, useRef, useState } from 'react';
 import { letterOf, parseOptionsList as parseOptions, stripPrefix } from '../lib/options';
-import { usePracticeGrades } from '../lib/practice-grade';
+import { receiptsFor, usePracticeGrades, type PracticeGrade } from '../lib/practice-grade';
 import {
   CheckCircle2,
   ChevronLeft,
@@ -31,6 +32,14 @@ export interface RunnerResult {
   total: number;
   correct: number;
   seconds: number;
+  receipts: string[];
+}
+
+export interface RunnerDraft {
+  startedAt: number;
+  index: number;
+  picks: Record<string, string>;
+  grades: Record<string, PracticeGrade>;
 }
 
 interface QuizRunnerProps {
@@ -49,6 +58,8 @@ interface QuizRunnerProps {
   /** Nội dung thêm trong thẻ kết quả (ví dụ: nút đặt mục tiêu, link luyện tiếp). */
   resultExtra?: React.ReactNode;
   hideDefaultActions?: boolean;
+  resume?: RunnerDraft;
+  onDraftChange?: (draft: RunnerDraft) => void;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -73,44 +84,78 @@ export default function QuizRunner({
   runId = 0,
   resultExtra,
   hideDefaultActions = false,
+  resume,
+  onDraftChange,
 }: QuizRunnerProps) {
-  const [index, setIndex] = useState(0);
-  const [picks, setPicks] = useState<Record<string, string>>({});
+  const [index, setIndex] = useState(resume?.index ?? 0);
+  const [picks, setPicks] = useState<Record<string, string>>(resume?.picks ?? {});
   const [done, setDone] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const [timeLeft, setTimeLeft] = useState<number | null>(timeLimitSec);
-  const startRef = useRef(Date.now());
+  const startRef = useRef(resume?.startedAt ?? Date.now());
   const finishedRef = useRef(false);
+  const autoFinished = useRef(false);
+  const [finishError, setFinishError] = useState('');
+  const [finishing, setFinishing] = useState(false);
   const onFinishRef = useRef(onFinish);
   onFinishRef.current = onFinish;
   // Chấm qua server (đáp án chỉ lộ sau khi trả lời, chống cào kho).
-  const { grades, gradingIds, errors, grade, reset, countCorrect, waitForSettled } = usePracticeGrades();
+  const { grades, gradesRef, gradingIds, errors, grade, reset, countCorrect, waitForSettled } = usePracticeGrades();
+  const draftCallback = useRef(onDraftChange);
+  draftCallback.current = onDraftChange;
 
   // Đổi bộ câu hỏi (luyện bộ mới) thì reset toàn bộ state.
   const firstId = questions[0]?.id;
   const count = questions.length;
   useEffect(() => {
-    setIndex(0);
-    setPicks({});
+    setIndex(Math.min(resume?.index ?? 0, Math.max(0, count - 1)));
+    setPicks(resume?.picks ?? {});
     setDone(false);
-    setElapsed(0);
-    setTimeLeft(timeLimitSec);
-    startRef.current = Date.now();
+    startRef.current = resume?.startedAt ?? Date.now();
+    const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startRef.current) / 1000));
+    setElapsed(elapsedSeconds);
+    setTimeLeft(timeLimitSec === null ? null : Math.max(0, timeLimitSec - elapsedSeconds));
     finishedRef.current = false;
-    reset();
+    autoFinished.current = false;
+    setFinishError('');
+    setFinishing(false);
+    reset(resume?.grades);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [firstId, count, runId]);
+
+  useEffect(() => {
+    if (!done) draftCallback.current?.({ startedAt: startRef.current, index, picks, grades: gradesRef.current });
+  }, [done, index, picks, grades, gradesRef]);
 
   const finish = React.useCallback(async () => {
     if (finishedRef.current) return;
     finishedRef.current = true;
-    // Chờ chấm xong câu vừa trả lời để không mất điểm oan khi bấm Xong quá nhanh.
-    await waitForSettled();
-    const correct = countCorrect(questions, picks);
-    const seconds = Math.floor((Date.now() - startRef.current) / 1000);
-    setDone(true);
-    onFinishRef.current?.({ total: questions.length, correct, seconds });
-  }, [picks, questions, countCorrect, waitForSettled]);
+    setFinishing(true);
+    setFinishError('');
+    try {
+      await waitForSettled();
+      if (draftCallback.current) {
+        const missing = Object.entries(picks).filter(([id, letter]) => gradesRef.current[id]?.picked !== letter);
+        for (let offset = 0; offset < missing.length; offset += 4) {
+          await Promise.all(missing.slice(offset, offset + 4).map(([id, letter]) => grade(id, letter)));
+        }
+      }
+      const correct = countCorrect(questions, picks);
+      const elapsedSeconds = Math.max(0, Math.floor((Date.now() - startRef.current) / 1000));
+      const seconds = timeLimitSec === null ? elapsedSeconds : Math.min(timeLimitSec, elapsedSeconds);
+      const receipts = draftCallback.current ? Object.entries(picks).flatMap(([id, letter]) => {
+        const result = gradesRef.current[id];
+        return result?.picked === letter && result.receipt ? [result.receipt] : [];
+      }) : receiptsFor(picks);
+      setDone(true);
+      onFinishRef.current?.({ total: questions.length, correct, seconds, receipts });
+    } catch {
+      finishedRef.current = false;
+      setFinishError('Bài làm đã lưu. Kết nối lại rồi bấm nộp để chấm các câu còn chờ.');
+    } finally {
+      setFinishing(false);
+    }
+  }, [picks, questions, countCorrect, waitForSettled, gradesRef, grade, timeLimitSec]);
 
   // Bấm giờ xuôi + đếm ngược khi có giới hạn.
   useEffect(() => {
@@ -121,7 +166,10 @@ export default function QuizRunner({
       if (timeLimitSec !== null && timeLimitSec !== undefined) {
         const left = timeLimitSec - Math.floor((now - startRef.current) / 1000);
         setTimeLeft(Math.max(0, left));
-        if (left <= 0) finish();
+        if (left <= 0 && !autoFinished.current) {
+          autoFinished.current = true;
+          void finish();
+        }
       }
     }, 1000);
     return () => clearInterval(timer);
@@ -207,9 +255,7 @@ export default function QuizRunner({
   // Đang chấm thì khóa nút Xong để không chốt thiếu điểm (waitForSettled là lưới phụ).
   const gradingAny = Object.keys(gradingIds).length > 0;
   const urgent = timeLeft !== null && timeLeft <= 60;
-  // Đoạn dùng chung (audio/ảnh/bài đọc Part 6-7): chỉ hiện 1 lần ở câu đầu mỗi nhóm.
-  const prev = index > 0 ? questions[index - 1] : undefined;
-  const showContext = current && (index === 0 || current.groupId !== prev?.groupId) && current.group &&
+  const showContext = current.group &&
     (current.group.audioUrl || current.group.imageUrl || current.group.passageText);
 
   return (
@@ -227,16 +273,18 @@ export default function QuizRunner({
           <div className="h-full rounded-full transition-all" style={{ width: `${Math.round(((index + 1) / questions.length) * 100)}%`, background: 'var(--color-primary-600)' }} />
         </div>
         {subtitle && <p className="text-xs text-slate-400 mt-1.5">{subtitle}</p>}
+        {finishError && <p role="alert" className="mt-2 text-sm text-danger-600">{finishError}</p>}
+        {(finishError || timeLeft === 0) && <button type="button" className="btn-primary mt-2" disabled={finishing} onClick={() => void finish()}>Nộp lại</button>}
       </div>
 
       <div className="card md:p-6">
         {showContext && (
           <div className="mb-5 space-y-3">
             {current.group?.audioUrl && (
-              <audio controls controlsList="nodownload" src={current.group.audioUrl} className="w-full h-12" />
+              <audio key={current.group.audioUrl} controls controlsList="nodownload" src={resolveMediaUrl(current.group.audioUrl)} className="w-full h-12" />
             )}
             {current.group?.imageUrl && (
-              <img src={current.group.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200" />
+              <img src={resolveMediaUrl(current.group.imageUrl)} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200" />
             )}
             {current.group?.passageText && (
               <div className="whitespace-pre-wrap font-reading text-slate-700 bg-slate-50 p-4 rounded-inner border border-slate-100 leading-relaxed">
@@ -266,7 +314,7 @@ export default function QuizRunner({
               <button
                 key={oi}
                 type="button"
-                disabled={!!picked}
+                disabled={!!picked || finishing || timeLeft === 0 || (timeLimitSec !== null && Date.now() >= startRef.current + timeLimitSec * 1000)}
                 onClick={() => {
                   setPicks((p) => ({ ...p, [current.id]: letter }));
                   grade(current.id, letter).catch(() => undefined);
@@ -274,7 +322,7 @@ export default function QuizRunner({
                 className={`w-full flex items-center p-4 rounded-xl border-2 text-left transition-all ${cls} disabled:cursor-default`}
               >
                 <span className="w-7 h-7 rounded-full border-2 flex items-center justify-center mr-3 shrink-0 font-semibold text-sm border-current">{letter}</span>
-                <span className="flex-1">{stripPrefix(opt)}</span>
+                <span className="flex-1">{opt === letter ? '' : stripPrefix(opt)}</span>
                 {grading && <Loader2 className="w-5 h-5 animate-spin text-primary-500 shrink-0" />}
                 {g && picked === g.picked && isRight && <CheckCircle2 className="w-5 h-5 text-success-600 shrink-0" />}
                 {g && picked === g.picked && isPicked && !isRight && <XCircle className="w-5 h-5 text-danger-500 shrink-0" />}
@@ -308,7 +356,7 @@ export default function QuizRunner({
             Tiếp <ChevronRight className="w-4 h-4" />
           </button>
         ) : (
-          <button onClick={finishEarly} disabled={gradingAny} title={gradingAny ? 'Đang chấm, chờ một chút...' : undefined} className="btn-success px-4 disabled:opacity-50">
+          <button onClick={finishEarly} disabled={gradingAny || finishing} title={gradingAny ? 'Đang chấm, chờ một chút...' : undefined} className="btn-success px-4 disabled:opacity-50">
             {gradingAny ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} Xong
           </button>
         )}

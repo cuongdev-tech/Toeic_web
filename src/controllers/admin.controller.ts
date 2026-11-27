@@ -1,11 +1,14 @@
+import { examContentHash, readExam } from './test-attempt.controller';
+import { Prisma } from '../generated/prisma/client';
 import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
 import crypto from 'node:crypto';
 import { prisma } from '../config/prisma';
-import { AttemptStatus, Role } from '@prisma/client';
+import { AttemptStatus, Role } from '../generated/prisma/client';
 import { computeStreak, toVnDayNumber } from '../utils/streak';
 import { STANDARD_DURATION_MIN } from '../utils/toeic-standard';
 import { getStandardLockMessage, getStructureReport } from '../utils/test-structure';
+import { checkExamQuality } from '../utils/exam-quality';
 import type { StructureReport } from '../utils/toeic-standard';
 import {
   MAX_EXPLANATION,
@@ -54,6 +57,7 @@ export const createTest = async (req: Request, res: Response) => {
 
     const test = await prisma.test.create({
       data: {
+        authorId: req.user!.id,
         title: trimmedTitle,
         description: typeof description === 'string' ? description.slice(0, 2000) : '',
         duration: parsedDuration.duration,
@@ -295,8 +299,16 @@ export const updateTestStatus = async (req: Request, res: Response) => {
     // Đếm cấu trúc + chốt publish trong CÙNG 1 transaction: admin khác thêm/xóa câu
     // xen giữa lúc check và lúc update sẽ không lọt đề non-chuẩn lên PUBLISHED.
     const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "tests" WHERE "id" = ${testId} FOR UPDATE`;
+      const current = await tx.test.findUniqueOrThrow({ where: { id: testId } });
+      if (status === 'PUBLISHED' && current.status === 'PUBLISHED') {
+        return { test: current, blocked: null, structure: null };
+      }
+      if (status === 'PUBLISHED' && current.reviewState !== 'APPROVED') {
+        return { blocked: 'Đề cần được duyệt trong trang Biên tập trước khi xuất bản.', structure: null };
+      }
       const structure: StructureReport | null = status === 'PUBLISHED'
-        ? await getStructureReport(testId, existing.format, tx)
+        ? await getStructureReport(testId, current.format, tx)
         : null;
       // Không cho publish đề rỗng (học viên sẽ thấy đề không có câu nào)
       if (status === 'PUBLISHED') {
@@ -304,27 +316,55 @@ export const updateTestStatus = async (req: Request, res: Response) => {
           return { blocked: 'Đề thi chưa có câu hỏi, không thể xuất bản.', structure };
         }
         // Đề STANDARD phải đúng cấu trúc TOEIC 200 câu (6/25/39/30/30/16/54) và đúng 120 phút.
-        if (existing.format === 'STANDARD') {
+        if (current.format === 'STANDARD') {
           if (!structure.compliant) {
             return {
               blocked: `Đề STANDARD chưa đủ cấu trúc TOEIC 200 câu (${structure.total}/200). ${structure.warnings.join(' ')}`,
               structure,
             };
           }
-          if (existing.duration !== STANDARD_DURATION_MIN) {
+          if (current.duration !== STANDARD_DURATION_MIN) {
             return {
-              blocked: `Đề STANDARD phải đúng ${STANDARD_DURATION_MIN} phút (hiện tại ${existing.duration} phút).`,
+              blocked: `Đề STANDARD phải đúng ${STANDARD_DURATION_MIN} phút (hiện tại ${current.duration} phút).`,
               structure,
             };
           }
+          const missingListening = await tx.testQuestion.count({
+            where: { testId, question: {
+              partNumber: { gte: 1, lte: 4 },
+              OR: [{ groupId: null }, { group: { audioUrl: null } }, { group: { audioUrl: '' } }],
+            } },
+          });
+          if (missingListening) return { blocked: `Còn ${missingListening} câu Nghe chưa có audio.`, structure };
         }
       }
-      const updated = await tx.test.update({ where: { id: testId }, data: { status } });
+      const snapshot = status === 'PUBLISHED' ? await readExam(tx, testId, current) : null;
+      if (snapshot) {
+        const quality = await checkExamQuality(snapshot);
+        if (quality.errors) return { blocked: `Còn ${quality.errors} lỗi nội dung. Mở mục Kiểm tra chất lượng để xem từng lỗi.`, structure, quality };
+        const approval = await tx.auditLog.findFirst({
+          where: { entity: 'Test', entityId: testId, action: 'TEST_REVIEW_APPROVE' },
+          orderBy: { createdAt: 'desc' }, select: { metadata: true },
+        });
+        const metadata = approval?.metadata;
+        const approvedHash = metadata && typeof metadata === 'object' && 'hash' in metadata ? metadata.hash : null;
+        if (approvedHash !== examContentHash(snapshot)) {
+          return { blocked: 'Nội dung đã thay đổi sau khi duyệt. Hãy trả đề về nháp rồi gửi duyệt lại.', structure };
+        }
+      }
+      const updated = await tx.test.update({
+        where: { id: testId }, data: { status, reviewState: status === 'PUBLISHED' ? 'PUBLISHED' : 'DRAFT' },
+      });
+      if (snapshot) {
+        const last = await tx.testVersion.findFirst({ where: { testId }, orderBy: { number: 'desc' }, select: { number: true } });
+        await tx.testVersion.create({ data: { testId, number: (last?.number ?? 0) + 1, snapshot: snapshot as unknown as Prisma.InputJsonValue } });
+      }
       await tx.auditLog.create({ data: { actorId: req.user!.id, action: `TEST_${status}`, entity: 'Test', entityId: updated.id, metadata: { status, format: existing.format } } });
       return { blocked: null as string | null, structure, test: updated };
     });
     if (result.blocked) {
-      return res.status(400).json({ success: false, message: result.blocked, data: { structure: result.structure } });
+      return res.status(400).json({ success: false, message: result.blocked, data: { structure: result.structure,
+        ...('quality' in result ? { quality: result.quality } : {}) } });
     }
     // Đề CUSTOM chưa chuẩn thì kèm cảnh báo để admin biết (không chặn publish đề luyện).
     const structure = result.structure ?? (status === 'PUBLISHED' ? await getStructureReport(testId, result.test!.format) : null);
@@ -388,6 +428,7 @@ export const getUserDetail = async (req: Request, res: Response) => {
       }),
       prisma.testAttempt.findMany({
         where: { userId },
+        omit: { examSnapshot: true },
         include: { test: { select: { id: true, title: true } } },
         orderBy: { startedAt: 'desc' },
         take: 20,

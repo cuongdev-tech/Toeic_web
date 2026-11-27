@@ -1,6 +1,8 @@
+import { readQuestionHistory } from '../utils/question-history';
+import { normalizeOption } from '../utils/exam-validation';
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma'; 
-import { AttemptStatus } from '@prisma/client';
+import { AttemptStatus, Prisma } from '../generated/prisma/client';
 import { blendAccuracy } from '../utils/blended-accuracy';
 import { computeStreak, toVnDayNumber } from '../utils/streak';
 
@@ -13,13 +15,21 @@ export const AnalyticsController = {
         return res.status(401).json({ success: false, message: 'Unauthorized' });
       }
 
-      // Lấy tất cả các lần thi đã nộp của user (mốc submittedAt để khớp dashboard/streak)
+      const format = req.query.format;
+      if (format !== undefined && format !== 'all' && format !== 'STANDARD' && format !== 'CUSTOM') {
+        return res.status(400).json({ success: false, message: 'Định dạng đề không hợp lệ.' });
+      }
+      const where: Prisma.TestAttemptWhereInput = { userId, status: AttemptStatus.SUBMITTED };
+      if (format === 'STANDARD' || format === 'CUSTOM') {
+        where.OR = [
+          { examSnapshot: { path: ['format'], equals: format } },
+          { examSnapshot: { equals: Prisma.DbNull }, test: { format } },
+        ];
+      }
       const attempts = await prisma.testAttempt.findMany({
-        where: {
-          userId: userId,
-          status: AttemptStatus.SUBMITTED,
-        },
-        orderBy: { submittedAt: 'asc' },
+        where,
+        select: { totalScore: true, submittedAt: true },
+        orderBy: [{ submittedAt: 'asc' }, { id: 'asc' }],
       });
 
       const totalTestsTaken = attempts.length;
@@ -91,7 +101,7 @@ export const AnalyticsController = {
         }),
         // Phiên luyện có Part (PRACTICE/LISTENING) để cộng accuracy (trọng số 0.3).
         prisma.practiceSession.findMany({
-          where: { userId },
+          where: { userId, verified: true },
           select: { partNumber: true, total: true, correct: true },
         }),
       ]);
@@ -199,100 +209,36 @@ export const AnalyticsController = {
       const status = typeof req.query.status === 'string' ? req.query.status : 'unresolved';
       const part = Number(req.query.part) || 0;
       const search = typeof req.query.search === 'string' ? req.query.search.trim().slice(0, 200) : '';
-      const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
-      const offset = Math.min(10000, Math.max(0, Number(req.query.offset) || 0));
+      const limit = Math.min(200, Math.max(1, Math.floor(Number(req.query.limit) || 100)));
+      const offset = Math.min(10000, Math.max(0, Math.floor(Number(req.query.offset) || 0)));
 
-      // Gộp part + search trong cùng 1 filter question (spread 2 lần sẽ ghi đè nhau làm mất lọc Part).
-      const questionFilter: { partNumber?: number; questionText?: { contains: string; mode: 'insensitive' } } = {};
-      if (part >= 1 && part <= 7) questionFilter.partNumber = part;
-      if (search) questionFilter.questionText = { contains: search, mode: 'insensitive' };
-
-      const answers = await prisma.attemptAnswer.findMany({
-        where: {
-          attempt: { userId, status: AttemptStatus.SUBMITTED },
-          isCorrect: { not: null },
-          ...(Object.keys(questionFilter).length ? { question: questionFilter } : {}),
-        },
-        include: {
-          question: {
-            select: {
-              id: true, questionText: true, options: true, correctAnswer: true,
-              explanation: true, partNumber: true, tags: true, difficulty: true,
-            },
-          },
-          attempt: {
-            select: {
-              submittedAt: true,
-              test: { select: { id: true, title: true } },
-            },
-          },
-        },
-        orderBy: { attempt: { submittedAt: 'desc' } },
-        take: 3000,
+      const history = (await readQuestionHistory(userId, part, search)).filter((row) => row.wrongCount > 0);
+      const unresolved = history.filter((row) => !row.resolved).length;
+      const summary = { total: history.length, unresolved, resolved: history.length - unresolved };
+      const annotations = await prisma.studyRecord.findMany({
+        where: { userId, kind: 'MISTAKE_NOTE' }, select: { key: true, value: true },
       });
-
-      // Mới nhất trước nên lần đầu gặp mỗi questionId chính là kết quả gần nhất.
-      const byQuestion = new Map<string, {
-        question: (typeof answers)[number]['question'];
-        timesSeen: number;
-        wrongCount: number;
-        lastCorrect: boolean;
-        lastSelected: string | null;
-        lastTestTitle: string;
-        lastAt: Date | null;
-      }>();
-      for (const ans of answers) {
-        const entry = byQuestion.get(ans.questionId);
-        if (!entry) {
-          byQuestion.set(ans.questionId, {
-            question: ans.question,
-            timesSeen: 1,
-            wrongCount: ans.isCorrect ? 0 : 1,
-            lastCorrect: ans.isCorrect === true,
-            lastSelected: ans.selectedOption,
-            lastTestTitle: ans.attempt.test.title,
-            lastAt: ans.attempt.submittedAt,
-          });
-        } else {
-          entry.timesSeen += 1;
-          if (!ans.isCorrect) entry.wrongCount += 1;
-        }
-      }
-
-      const all = [...byQuestion.values()]
-        .filter((entry) => entry.wrongCount > 0)
-        .map((entry) => ({
-          questionId: entry.question.id,
-          questionText: entry.question.questionText,
-          options: entry.question.options,
-          correctAnswer: entry.question.correctAnswer,
-          explanation: entry.question.explanation,
-          partNumber: entry.question.partNumber,
-          tags: entry.question.tags,
-          difficulty: entry.question.difficulty,
-          timesSeen: entry.timesSeen,
-          wrongCount: entry.wrongCount,
-          resolved: entry.lastCorrect,
-          lastSelected: entry.lastSelected,
-          lastTestTitle: entry.lastTestTitle,
-          lastAt: entry.lastAt,
-        }));
-
-      const summary = {
-        total: all.length,
-        unresolved: all.filter((m) => !m.resolved).length,
-        resolved: all.filter((m) => m.resolved).length,
-      };
-
-      const sorted = all
-        .filter((m) => (status === 'resolved' ? m.resolved : status === 'all' ? true : !m.resolved))
-        .sort((a, b) => {
-          // Câu chưa vững sai nhiều lên trước; câu đã vững xếp theo mới nhất.
-          if (a.resolved !== b.resolved) return a.resolved ? 1 : -1;
-          if (!a.resolved) return b.wrongCount - a.wrongCount;
-          return new Date(b.lastAt || 0).getTime() - new Date(a.lastAt || 0).getTime();
-        });
-      const paged = sorted.slice(offset, offset + limit);
+      const annotationsByQuestion = new Map(annotations.map(({ key, value }) => [key, value as { note?: string; reason?: string; pinned?: boolean } | null]));
+      const sorted = history
+        .filter((row) => status === 'pinned' ? annotationsByQuestion.get(row.questionId)?.pinned === true : status === 'all' || row.resolved === (status === 'resolved'))
+        .sort((a, b) => Number(a.resolved) - Number(b.resolved) ||
+          (!a.resolved ? b.wrongCount - a.wrongCount : 0) ||
+          (b.lastAt?.getTime() ?? 0) - (a.lastAt?.getTime() ?? 0));
+      const page = sorted.slice(offset, offset + limit);
+      const questions = await prisma.question.findMany({
+        where: { id: { in: page.map((row) => row.questionId) } },
+        select: { id: true, questionText: true, options: true, correctAnswer: true, explanation: true, tags: true, difficulty: true },
+      });
+      const reviews = await prisma.mistakeReview.findMany({
+        where: { userId, questionId: { in: page.map(({ questionId }) => questionId) } },
+        select: { questionId: true, reviewCount: true, correctCount: true },
+      });
+      const reviewTotals = new Map(reviews.map(({ questionId, reviewCount, correctCount }) => [questionId, { reviewCount, correctCount }]));
+      const byId = new Map(questions.map((question) => [question.id, question]));
+      const paged = page.flatMap((row) => {
+        const question = byId.get(row.questionId);
+        return question ? [{ ...question, ...row, annotation: annotationsByQuestion.get(row.questionId), ...reviewTotals.get(row.questionId) }] : [];
+      });
 
       return res.status(200).json({
         success: true,
@@ -315,6 +261,50 @@ export const AnalyticsController = {
 
   // 4. Huy hiệu thành tích: tính toàn bộ từ dữ liệu sẵn có (không cần bảng mới).
   // icon là key để FE map sang lucide, progress/target để vẽ thanh tiến độ.
+  reviewMistakes: async (req: Request, res: Response) => {
+    const userId = req.user!.id;
+    const rows: unknown = req.body?.answers;
+    if (!Array.isArray(rows) || rows.length < 1 || rows.length > 100) {
+      return res.status(400).json({ success: false, message: 'Vui lòng chọn từ 1 đến 100 đáp án.' });
+    }
+    const selections = new Map<string, string>();
+    for (const row of rows) {
+      const option = normalizeOption(row?.selectedOption);
+      if (typeof row?.questionId !== 'string' || !option || selections.has(row.questionId)) {
+        return res.status(400).json({ success: false, message: 'Đáp án luyện lại không hợp lệ.' });
+      }
+      selections.set(row.questionId, option);
+    }
+
+    try {
+      const questions = await prisma.question.findMany({
+        where: {
+          id: { in: [...selections.keys()] },
+          answers: { some: { isCorrect: false, attempt: { userId, status: AttemptStatus.SUBMITTED } } },
+        },
+        select: { id: true, correctAnswer: true },
+      });
+      if (questions.length !== selections.size) {
+        return res.status(403).json({ success: false, message: 'Có câu hỏi không thuộc sổ câu sai của bạn.' });
+      }
+      const now = Date.now();
+      const reviews = questions.map(({ id, correctAnswer }) => {
+        const selectedOption = selections.get(id)!;
+        const isCorrect = selectedOption === correctAnswer;
+        return { questionId: id, selectedOption, isCorrect, nextReviewAt: new Date(now + (isCorrect ? 3 * 86400 : 600) * 1000) };
+      });
+      await prisma.$transaction(reviews.map((review) => prisma.mistakeReview.upsert({
+        where: { userId_questionId: { userId, questionId: review.questionId } },
+        create: { userId, ...review, correctCount: Number(review.isCorrect) },
+        update: { selectedOption: review.selectedOption, isCorrect: review.isCorrect, nextReviewAt: review.nextReviewAt, reviewCount: { increment: 1 }, correctCount: { increment: Number(review.isCorrect) } },
+      })));
+      return res.json({ success: true, data: { reviews } });
+    } catch (error) {
+      console.error('[Mistake Reviews]', error);
+      return res.status(500).json({ success: false, message: 'Không lưu được kết quả ôn.' });
+    }
+  },
+
   getAchievements: async (req: Request, res: Response) => {
     try {
       const userId = req.user?.id as string;
@@ -328,12 +318,7 @@ export const AnalyticsController = {
           select: { totalScore: true, submittedAt: true, skillAnalytics: true },
           orderBy: { submittedAt: 'desc' },
         }),
-        prisma.attemptAnswer.findMany({
-          where: { attempt: { userId, status: AttemptStatus.SUBMITTED }, isCorrect: { not: null } },
-          select: { questionId: true, isCorrect: true, attempt: { select: { submittedAt: true } } },
-          orderBy: { attempt: { submittedAt: 'desc' } },
-          take: 3000,
-        }),
+        readQuestionHistory(userId),
         prisma.practiceSession.findMany({ where: { userId }, select: { createdAt: true } }),
       ]);
 
@@ -352,18 +337,7 @@ export const AnalyticsController = {
         sessionDates.map((s) => toVnDayNumber(new Date(s.createdAt))),
       );
 
-      // Số câu "đã vững": từng sai nhưng lần gặp gần nhất đúng.
-      // answers xếp mới-nhất-trước nên lần đầu gặp mỗi câu là kết quả gần nhất.
-      const everWrong = new Set<string>();
-      const latestMap = new Map<string, boolean>();
-      for (const ans of answers) {
-        if (!latestMap.has(ans.questionId)) latestMap.set(ans.questionId, ans.isCorrect === true);
-        if (!ans.isCorrect) everWrong.add(ans.questionId);
-      }
-      let resolvedMistakes = 0;
-      for (const qid of everWrong) {
-        if (latestMap.get(qid)) resolvedMistakes += 1;
-      }
+      const resolvedMistakes = answers.filter((answer) => answer.wrongCount > 0 && answer.latestCorrect).length;
 
       const hasPerfect = attempts.some((a) => {
         const analytics = a.skillAnalytics as Record<string, { correct: number; total: number }> | null;

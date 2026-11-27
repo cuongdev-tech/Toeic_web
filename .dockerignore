@@ -9,3 +9,4 @@ FE/dist
 .github
 .vscode
 coverage
+src/generated/prisma

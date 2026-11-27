@@ -1,9 +1,19 @@
+import { readQuestionHistory } from '../utils/question-history';
 import { Request, Response } from 'express';
 import { prisma } from '../config/prisma';
+import { Prisma } from '../generated/prisma/client';
 import { blendAccuracy } from '../utils/blended-accuracy';
 import { computeExamNumbers, toExamDateInputValue } from '../utils/exam-plan';
 import { computeStreak, toVnDayKey, toVnDayNumber } from '../utils/streak';
 import { levelForXp, vnWeekRange, xpFromCounts, XP_PRACTICE_SESSION, XP_SUBMIT_TEST } from '../utils/xp';
+
+const standardAttempt = Prisma.sql`COALESCE(a."examSnapshot"->>'format', t."format"::text) = 'STANDARD'`;
+const fullScore = Prisma.sql`
+  a."section" = 'FULL' AND a."totalScore" IS NOT NULL AND ${standardAttempt}
+  AND CASE WHEN jsonb_typeof(a."examSnapshot"->'questions') = 'array'
+    THEN jsonb_array_length(a."examSnapshot"->'questions') = 200
+    ELSE (SELECT COUNT(*) FROM "attempt_answers" aa WHERE aa."attemptId" = a."id") = 200 END
+`;
 
 /** 7 ngày gần nhất (lịch VN): mỗi ngày là nửa-khoảng [00:00, 24:00) giờ VN, tính từ instant UTC. */
 function vnLast7Days(now: Date): { key: string; start: Date; end: Date }[] {
@@ -24,13 +34,15 @@ export const DashboardController = {
       const [recentAttempts, inProgress, submittedAttempts, correctCount, answeredCount, skippedCount, me, dueVocabCount, sessionDates, sessionCount] = await Promise.all([
         prisma.testAttempt.findMany({
           where: { userId },
-          include: { test: { select: { id: true, title: true, duration: true } } },
+          omit: { examSnapshot: true },
+        include: { test: { select: { id: true, title: true, duration: true } } },
           orderBy: { startedAt: 'desc' },
           take: 5,
         }),
         prisma.testAttempt.findMany({
           where: { userId, status: 'IN_PROGRESS' },
-          include: { test: { select: { id: true, title: true, duration: true } } },
+          omit: { examSnapshot: true },
+        include: { test: { select: { id: true, title: true, duration: true } } },
           orderBy: { startedAt: 'desc' },
         }),
         prisma.testAttempt.findMany({
@@ -50,17 +62,24 @@ export const DashboardController = {
         prisma.attemptAnswer.count({
           where: { attempt: { userId, status: 'SUBMITTED' }, selectedOption: null },
         }),
-        prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, targetScore: true, examDate: true } }),
+        prisma.user.findUnique({ where: { id: userId }, select: { id: true, fullName: true, targetScore: true, examDate: true, leaderboardVisible: true } }),
         // Từ đến hạn ôn hôm nay (tử số cho task lộ trình ngày thi)
         prisma.vocabulary.count({ where: { userId, nextReviewDate: { lte: new Date() } } }),
         // Ngày có phiên luyện (streak mở rộng: nộp bài HOẶC luyện đều giữ streak)
         prisma.practiceSession.findMany({ where: { userId }, select: { createdAt: true } }),
         // Tổng số phiên luyện (quy XP tích lũy, không cần bảng mới)
-        prisma.practiceSession.count({ where: { userId } }),
+        prisma.practiceSession.count({ where: { userId, verified: true } }),
       ]);
 
       // Điểm null (đề không có câu) bị loại khỏi trung bình/cao nhất thay vì kéo về 0
-      const scores = submittedAttempts.flatMap((attempt) => (typeof attempt.totalScore === 'number' ? [attempt.totalScore] : []));
+      const scoreRows = await prisma.$queryRaw<{ date: Date; score: number | null; listening: number | null; reading: number | null }[]>`
+        SELECT a."submittedAt" AS date, CASE WHEN ${fullScore} THEN a."totalScore" END AS score,
+          a."listeningScore" AS listening, a."readingScore" AS reading
+        FROM "test_attempts" a JOIN "tests" t ON t."id" = a."testId"
+        WHERE a."userId" = ${userId} AND a."status" = 'SUBMITTED' AND a."submittedAt" IS NOT NULL AND ${standardAttempt}
+        ORDER BY a."submittedAt", a."id"
+      `;
+      const scores = scoreRows.flatMap(row => row.score === null ? [] : [row.score]);
       const submittedDates = submittedAttempts
         .filter((attempt) => attempt.submittedAt)
         .map((attempt) => ({ startedAt: attempt.startedAt, submittedAt: attempt.submittedAt as Date }));
@@ -90,20 +109,23 @@ export const DashboardController = {
 
       // ---- Bảng xếp hạng mini (Top 5 toàn site) ----
       // Xếp theo điểm cao nhất, phụ theo số bài đã nộp. Chỉ tính học viên STUDENT.
-      type LeaderRow = { userId: string; fullName: string; highestScore: number; totalCompleted: number };
+      type LeaderRow = { userId: string; fullName: string; highestScore: number; totalCompleted: number; rank: number };
       const topRows = await prisma.$queryRaw<LeaderRow[]>`
-        SELECT u."id" AS "userId", u."fullName" AS "fullName",
+        WITH scores AS (SELECT u."id" AS "userId", u."fullName" AS "fullName",
                MAX(a."totalScore")::int AS "highestScore",
                COUNT(a."id")::int AS "totalCompleted"
         FROM "users" u
         JOIN "test_attempts" a ON a."userId" = u."id"
-        WHERE a."status" = 'SUBMITTED' AND a."totalScore" IS NOT NULL AND u."role" = 'STUDENT' AND u."isActive" = true
-        GROUP BY u."id", u."fullName"
-        ORDER BY "highestScore" DESC, "totalCompleted" DESC
-        LIMIT 5;
+        JOIN "tests" t ON t."id" = a."testId"
+        WHERE a."status" = 'SUBMITTED' AND ${fullScore}
+          AND u."role" = 'STUDENT' AND u."isActive" = true AND u."leaderboardVisible" = true
+        GROUP BY u."id", u."fullName"), ranked AS (
+          SELECT *, ROW_NUMBER() OVER (ORDER BY "highestScore" DESC, "totalCompleted" DESC, "userId")::int AS rank FROM scores
+        )
+        SELECT * FROM ranked WHERE rank <= 5 OR "userId" = ${userId} ORDER BY rank;
       `;
-      const leaderboard = topRows.map((row, i) => ({
-        rank: i + 1,
+      const leaderboard = topRows.filter(row => row.rank <= 5).map((row) => ({
+        rank: row.rank,
         userId: row.userId,
         fullName: row.fullName,
         highestScore: Number(row.highestScore) || 0,
@@ -113,17 +135,7 @@ export const DashboardController = {
 
       // Hạng của học viên hiện tại (đếm số người có max điểm cao hơn).
       const myBest = scores.length ? Math.max(...scores) : 0;
-      const rankRows = await prisma.$queryRaw<Array<{ rank: number }>>`
-        SELECT COUNT(*)::int + 1 AS "rank" FROM (
-          SELECT MAX(a."totalScore") AS "mx"
-          FROM "users" u
-          JOIN "test_attempts" a ON a."userId" = u."id"
-          WHERE a."status" = 'SUBMITTED' AND a."totalScore" IS NOT NULL AND u."role" = 'STUDENT' AND u."isActive" = true
-          GROUP BY u."id"
-          HAVING MAX(a."totalScore") > ${myBest}
-        ) t;
-      `;
-      const currentRank = submittedAttempts.length ? Number(rankRows[0]?.rank ?? 1) : null;
+      const currentRank = topRows.find(row => row.userId === userId)?.rank ?? null;
 
       // ---- XP + cấp độ + BXH tuần (tính từ dữ liệu sẵn có, không bảng mới) ----
       const week = vnWeekRange(now);
@@ -134,14 +146,14 @@ export const DashboardController = {
           FROM "users" u
           JOIN "test_attempts" a ON a."userId" = u."id"
           WHERE a."status" = 'SUBMITTED' AND a."submittedAt" >= ${week.start} AND a."submittedAt" < ${week.end}
-            AND u."role" = 'STUDENT' AND u."isActive" = true
+            AND u."role" = 'STUDENT' AND u."isActive" = true AND u."leaderboardVisible" = true
           GROUP BY u."id", u."fullName";`,
         prisma.$queryRaw<Array<{ userId: string; fullName: string; sessions: number }>>`
           SELECT u."id" AS "userId", u."fullName" AS "fullName", COUNT(s."id")::int AS "sessions"
           FROM "users" u
           JOIN "practice_sessions" s ON s."userId" = u."id"
-          WHERE s."createdAt" >= ${week.start} AND s."createdAt" < ${week.end}
-            AND u."role" = 'STUDENT' AND u."isActive" = true
+          WHERE s."verified" AND s."createdAt" >= ${week.start} AND s."createdAt" < ${week.end}
+            AND u."role" = 'STUDENT' AND u."isActive" = true AND u."leaderboardVisible" = true
           GROUP BY u."id", u."fullName";`,
       ]);
       const weekMap = new Map<string, WeekRow>();
@@ -158,7 +170,8 @@ export const DashboardController = {
         .sort((a, b) => b.weekXp - a.weekXp || b.tests - a.tests)
         .slice(0, 10)
         .map((e, i) => ({ ...e, rank: i + 1, isMe: e.userId === userId }));
-      const myWeekXp = weeklyBoard.find((e) => e.isMe)?.weekXp ?? 0;
+      const myWeekXp = submittedDates.filter(({ submittedAt }) => submittedAt >= week.start && submittedAt < week.end).length * XP_SUBMIT_TEST
+        + await prisma.practiceSession.count({ where: { userId, verified: true, createdAt: { gte: week.start, lt: week.end } } }) * XP_PRACTICE_SESSION;
       const myWeekRank = myWeekXp > 0 ? weeklyBoard.findIndex((e) => e.isMe) + 1 || null : null;
       const totalXp = xpFromCounts(submittedAttempts.length, sessionCount);
       const xp = { total: totalXp, week: myWeekXp, ...levelForXp(totalXp) };
@@ -173,15 +186,7 @@ export const DashboardController = {
       // đáp án mới trọng số cao hơn để Part mới sa sút không bị lịch sử cũ kéo lên.
       // Đề gợi ý: đề PUBLISHED có nhiều câu thuộc Part đó nhất, ưu tiên đề chưa làm.
       const [planAnswers, planLinks, myWords, topicWords, attachments, doneTestIds, sessionRows] = await Promise.all([
-        prisma.attemptAnswer.findMany({
-          where: { attempt: { userId, status: 'SUBMITTED', submittedAt: { not: null } }, isCorrect: { not: null } },
-          include: {
-            question: { select: { partNumber: true } },
-            attempt: { select: { submittedAt: true } },
-          },
-          orderBy: { attempt: { submittedAt: 'desc' } },
-          take: 3000,
-        }),
+        readQuestionHistory(userId),
         prisma.testQuestion.findMany({
           where: { test: { status: 'PUBLISHED' } },
           select: {
@@ -205,22 +210,17 @@ export const DashboardController = {
         }),
         // Phiên luyện có Part để cộng accuracy studyPlan (trọng số SESSION_WEIGHT).
         prisma.practiceSession.findMany({
-          where: { userId, partNumber: { not: null } },
+          where: { userId, verified: true, partNumber: { not: null } },
           select: { partNumber: true, total: true, correct: true },
         }),
       ]);
       const doneSet = new Set(doneTestIds.map((r) => r.testId));
 
       const partStats = new Map<number, { correct: number; total: number; wCorrect: number; wTotal: number }>();
-      const seenQuestion = new Set<string>();
       const unresolvedByPart = new Map<number, number>();
       // planAnswers đã xếp mới-nhất-trước: index càng nhỏ càng mới -> trọng số decay 0.97^index.
       planAnswers.forEach((ans, idx) => {
-        const part = ans.question.partNumber;
-        // Mới nhất trước nên lần đầu gặp mỗi câu là kết quả gần nhất.
-        // Mỗi câu chỉ tính 1 lần (kết quả mới nhất): cày đi cày lại 1 câu dễ không còn kéo accuracy.
-        if (seenQuestion.has(ans.questionId)) return;
-        seenQuestion.add(ans.questionId);
+        const part = ans.partNumber;
         const weight = Math.pow(0.97, idx);
         const stat = partStats.get(part) ?? { correct: 0, total: 0, wCorrect: 0, wTotal: 0 };
         stat.total += 1;
@@ -230,7 +230,7 @@ export const DashboardController = {
           stat.wCorrect += weight;
         }
         partStats.set(part, stat);
-        if (!ans.isCorrect) unresolvedByPart.set(part, (unresolvedByPart.get(part) ?? 0) + 1);
+        if (ans.wrongCount > 0 && !ans.resolved) unresolvedByPart.set(part, (unresolvedByPart.get(part) ?? 0) + 1);
       });
 
       const testsById = new Map<string, { id: string; title: string; duration: number; partCounts: Map<number, number> }>();
@@ -422,9 +422,11 @@ export const DashboardController = {
           weeklyProgress: last7Days,
           // Thống nhất submittedAt cho chart lịch sử; loại điểm null (đề 0 câu)
           // để khỏi vẽ thành 0 điểm oan.
-          scoreHistory: submittedAttempts
-            .filter((attempt) => attempt.submittedAt && typeof attempt.totalScore === 'number')
-            .map((attempt) => ({ date: attempt.submittedAt as Date, score: attempt.totalScore as number })),
+          scoreHistory: scoreRows.flatMap(row => row.score === null ? [] : [{ date: row.date, score: row.score }]),
+          skills: {
+            listening: scoreRows.flatMap(row => row.listening === null ? [] : [{ date: row.date, score: row.listening }]),
+            reading: scoreRows.flatMap(row => row.reading === null ? [] : [{ date: row.date, score: row.reading }]),
+          },
         },
       });
     } catch (error: any) {

@@ -9,8 +9,14 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      - key: TOTP_ENCRYPTION_SECRET
+        sync: false
       - key: FRONTEND_URL
         sync: false
+      - key: TRUST_PROXY_HOPS
+        value: "1"
+      - key: RATE_LIMIT_STORE
+        value: postgres
       - key: CLOUDINARY_CLOUD_NAME
         sync: false
       - key: CLOUDINARY_API_KEY

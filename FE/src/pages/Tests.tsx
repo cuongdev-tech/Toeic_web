@@ -13,6 +13,7 @@ interface Test {
   submittedCount?: number;
   bestScore?: number;
   hasInProgress?: boolean;
+  inProgressSections?: string[];
 }
 
 interface Pagination {
@@ -287,6 +288,12 @@ export default function Tests() {
                         <Play className="w-4 h-4 fill-current" />
                         {test.hasInProgress ? 'Tiếp tục làm bài' : done ? 'Thi lại' : 'Bắt đầu thi'}
                       </button>
+                      <div className="flex flex-wrap gap-2 mt-2">
+                        {(['LISTENING', 'READING'] as const).map((section) => <button key={section} type="button"
+                          className="btn-secondary text-xs" onClick={() => navigate(`/tests/${test.id}/room?section=${section}`)}
+                        >{test.inProgressSections?.includes(section) ? 'Tiếp tục' : 'Thi'} {section === 'LISTENING' ? 'Listening' : 'Reading'}</button>)}
+                      </div>
+
                     </div>
                   </div>
                 );

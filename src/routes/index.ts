@@ -12,10 +12,14 @@ import dashboardRoutes from './dashboard.route';
 import adminTestRoutes from './admin.test.route';
 import vocabTopicRoutes from './vocab-topic.route';
 import practiceSessionRoutes from './practice-session.route';
+import contentRoutes from './content.route';
+import studyRoutes from './study.route';
+import accountRoutes from './account.route';
 
 const router = Router();
 
 router.use('/auth', authRoutes);
+router.use('/account', accountRoutes);
 router.use('/tests/attempts', testAttemptRoutes);
 router.use('/tests', testRoutes);
 router.use('/vocab', vocabRoutes);
@@ -31,6 +35,8 @@ router.use('/admin', adminRoutes);
 router.use('/users/analytics', analyticsRoutes);
 router.use('/analytics', analyticsRoutes);
 router.use('/practice-sessions', practiceSessionRoutes);
+router.use('/study', studyRoutes);
+router.use('/content', contentRoutes);
 router.use('/', transcriptRoutes);
 router.use('/admin', adminTestRoutes);
 

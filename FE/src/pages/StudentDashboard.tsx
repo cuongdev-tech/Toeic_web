@@ -1,3 +1,4 @@
+import { accountKey } from '../lib/account-storage';
 import React, { Suspense, lazy, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
@@ -117,14 +118,15 @@ interface DashboardData {
   inProgress: any[];
   weeklyProgress: { date: string; count: number }[];
   scoreHistory?: { date: string; score: number }[];
+  skills?: { listening: { date: string; score: number }[]; reading: { date: string; score: number }[] };
 }
 
 export default function StudentDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [targetScore, setTargetScore] = useState(() => localStorage.getItem('toeicTargetScore') || '700');
-  const [examDate, setExamDate] = useState(() => localStorage.getItem('toeicExamDate') || '');
+  const [targetScore, setTargetScore] = useState(() => localStorage.getItem(accountKey('toeicTargetScore')) || '700');
+  const [examDate, setExamDate] = useState(() => localStorage.getItem(accountKey('toeicExamDate')) || '');
   const [examError, setExamError] = useState('');
   const navigate = useNavigate();
   // Chống race: không PATCH giá trị khởi tạo, không để GET chậm ghi đè sửa tay của user.
@@ -157,7 +159,7 @@ export default function StudentDashboard() {
           if (!targetDirtyRef.current) {
             setTargetScore(String(serverTarget));
             try {
-              localStorage.setItem('toeicTargetScore', String(serverTarget));
+              localStorage.setItem(accountKey('toeicTargetScore'), String(serverTarget));
             } catch { /* quota đầy: bỏ qua, server đã chốt */ }
           }
         }
@@ -168,7 +170,7 @@ export default function StudentDashboard() {
           if (!examDirtyRef.current && input) {
             setExamDate(input);
             try {
-              localStorage.setItem('toeicExamDate', input);
+              localStorage.setItem(accountKey('toeicExamDate'), input);
             } catch { /* quota đầy: bỏ qua, server đã chốt */ }
           }
         } else if (response.data?.user && response.data.user.examDate === null) {
@@ -231,7 +233,7 @@ export default function StudentDashboard() {
           if (saved) {
             savedTargetRef.current = String(saved);
             try {
-              localStorage.setItem('toeicTargetScore', String(saved));
+              localStorage.setItem(accountKey('toeicTargetScore'), String(saved));
             } catch { /* quota đầy: bỏ qua, server đã chốt */ }
           }
         })
@@ -253,8 +255,8 @@ export default function StudentDashboard() {
     setExamDate(value);
     setExamError('');
     try {
-      if (value) localStorage.setItem('toeicExamDate', value);
-      else localStorage.removeItem('toeicExamDate');
+      if (value) localStorage.setItem(accountKey('toeicExamDate'), value);
+      else localStorage.removeItem(accountKey('toeicExamDate'));
     } catch { /* quota đầy: bỏ qua, server đã chốt */ }
     if (!value) return; // đang xóa dở thì chờ nút "Xóa ngày thi" PATCH null
     if (savedExamRef.current !== null && value === savedExamRef.current) return;
@@ -272,7 +274,7 @@ export default function StudentDashboard() {
     setExamDate('');
     setExamError('');
     try {
-      localStorage.removeItem('toeicExamDate');
+      localStorage.removeItem(accountKey('toeicExamDate'));
     } catch { /* bỏ qua */ }
     fetchApi('/auth/profile', { method: 'PATCH', body: JSON.stringify({ examDate: null }) })
       .then(() => {
@@ -376,7 +378,7 @@ export default function StudentDashboard() {
                     targetDirtyRef.current = true;
                     setTargetScore(event.target.value);
                     try {
-                      localStorage.setItem('toeicTargetScore', event.target.value);
+                      localStorage.setItem(accountKey('toeicTargetScore'), event.target.value);
                     } catch { /* quota đầy: keystroke tiếp theo thử lại, không đứt typing */ }
                   }}
                   className="input w-24"
@@ -394,7 +396,7 @@ export default function StudentDashboard() {
               <h2 className="font-semibold text-slate-900 mb-4">Bài đang làm dở</h2>
               <div className="space-y-3">
                 {data.inProgress.map((attempt) => (
-                  <InProgressRow key={attempt.id} attempt={attempt} onContinue={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room`)} />
+                  <InProgressRow key={attempt.id} attempt={attempt} onContinue={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room?section=${attempt.section ?? 'FULL'}`)} />
                 ))}
               </div>
             </section>
@@ -407,11 +409,27 @@ export default function StudentDashboard() {
             </div>
           </section>
 
-          <section className="card"><h2 className="font-semibold text-slate-900 mb-4">Biểu đồ điểm</h2><Suspense fallback={<ChartLoading />}><ScoreHistoryChart data={data.scoreHistory || []} /></Suspense></section>
+          <section className="card"><h2 className="font-semibold text-slate-900 mb-4">Điểm đề đủ 200 câu</h2>
+            {data.scoreHistory?.length ? <Suspense fallback={<ChartLoading />}><ScoreHistoryChart data={data.scoreHistory} maxScore={990} /></Suspense>
+              : <p className="text-sm text-slate-500">Chưa có điểm thi đủ 200 câu.</p>}
+            <div className="mt-5 grid gap-4 sm:grid-cols-2">
+              {(['listening', 'reading'] as const).map(skill => {
+                const history = data.skills?.[skill] ?? [];
+                const latest = history.at(-1)?.score;
+                const best = history.length ? Math.max(...history.map(entry => entry.score)) : null;
+                return <div key={skill} className="rounded-inner border border-slate-200 p-3">
+                  <h3 className="font-medium capitalize">{skill}</h3>
+                  {latest === undefined ? <p className="text-sm text-slate-500">Chưa có lượt thi chuẩn.</p>
+                    : <p className="text-sm">Gần nhất <strong>{latest}/495</strong> · Cao nhất {best}/495 · {history.length} lượt</p>}
+                  {history.length > 1 && <Suspense fallback={<ChartLoading />}><ScoreHistoryChart data={history} maxScore={495} /></Suspense>}
+                </div>;
+              })}
+            </div>
+          </section>
 
           <section className="card">
             <h2 className="font-semibold text-slate-900 mb-4">Bài thi gần đây</h2>
-            <div className="divide-y divide-slate-100">{data.recentAttempts.map((attempt) => <div key={attempt.id} className="py-4 flex items-center justify-between gap-4"><div><p className="font-medium text-slate-900">{attempt.test.title}</p><p className="text-xs text-slate-500 flex items-center gap-1 mt-1"><Clock className="w-3 h-3" /> {formatVnDate(attempt.submittedAt || attempt.startedAt)}</p></div><div className="text-right"><p className="font-semibold text-primary-600">{attempt.status === 'SUBMITTED' ? (typeof attempt.totalScore === 'number' ? `${attempt.totalScore}/990` : '—') : attempt.status === 'ABANDONED' ? 'Đã hủy' : 'Đang làm'}</p>{attempt.status === 'SUBMITTED' && <Link to={`/tests/review/${attempt.id}`} className="text-xs text-primary-600">Xem kết quả</Link>}{attempt.status === 'IN_PROGRESS' && <button onClick={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room`)} className="block text-xs text-primary-600">Tiếp tục</button>}</div></div>)}</div>
+            <div className="divide-y divide-slate-100">{data.recentAttempts.map((attempt) => <div key={attempt.id} className="py-4 flex items-center justify-between gap-4"><div><p className="font-medium text-slate-900">{attempt.test.title}</p><p className="text-xs text-slate-500 flex items-center gap-1 mt-1"><Clock className="w-3 h-3" /> {formatVnDate(attempt.submittedAt || attempt.startedAt)}</p></div><div className="text-right"><p className="font-semibold text-primary-600">{attempt.status === 'SUBMITTED' ? (typeof attempt.totalScore === 'number' ? `${attempt.totalScore}/990` : '—') : attempt.status === 'ABANDONED' ? 'Đã hủy' : 'Đang làm'}</p>{attempt.status === 'SUBMITTED' && <Link to={`/tests/review/${attempt.id}`} className="text-xs text-primary-600">Xem kết quả</Link>}{attempt.status === 'IN_PROGRESS' && <button onClick={() => navigate(`/tests/${attempt.testId || attempt.test?.id}/room?section=${attempt.section ?? 'FULL'}`)} className="block text-xs text-primary-600">Tiếp tục</button>}</div></div>)}</div>
           </section>
         </div>
 

@@ -1,6 +1,7 @@
+import { randomUUID } from 'node:crypto';
 import { Request, Response } from 'express';
 import bcrypt from 'bcrypt';
-import { Prisma } from '@prisma/client';
+import { Prisma } from '../generated/prisma/client';
 import { prisma } from '../config/prisma';
 import crypto from 'node:crypto';
 import nodemailer from 'nodemailer';
@@ -18,12 +19,13 @@ import {
 } from '../utils/auth-tokens';
 import { clearRateLimit } from '../middlewares/rate-limit.middleware';
 import { parseExamDate } from '../utils/exam-plan';
+import { findTotpStep, unsealTotp } from '../utils/totp';
 
 function publicUser(user: { id: string; email: string; fullName: string; role: string; targetScore: number; mustChangePassword: boolean }) {
   return { id: user.id, email: user.email, fullName: user.fullName, role: user.role, targetScore: user.targetScore, mustChangePassword: user.mustChangePassword };
 }
 
-const PROFILE_SELECT = { id: true, email: true, fullName: true, role: true, targetScore: true, examDate: true, mustChangePassword: true, createdAt: true } as const;
+const PROFILE_SELECT = { id: true, email: true, fullName: true, role: true, contentRole: true, targetScore: true, examDate: true, leaderboardVisible: true, mustChangePassword: true, createdAt: true } as const;
 
 export const getProfile = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -41,7 +43,7 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
   try {
     const userId = req.user?.id;
     if (!userId) { res.status(401).json({ success: false, message: 'Unauthorized' }); return; }
-    const data: { fullName?: string; targetScore?: number; examDate?: Date | null } = {};
+    const data: { fullName?: string; targetScore?: number; examDate?: Date | null; leaderboardVisible?: boolean } = {};
     if (req.body.fullName !== undefined) {
       const fullName = typeof req.body.fullName === 'string' ? req.body.fullName.trim() : '';
       if (fullName.length < 2 || fullName.length > FULLNAME_MAX_LENGTH) { res.status(400).json({ success: false, message: 'Họ tên không hợp lệ.' }); return; }
@@ -61,11 +63,27 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
       }
       data.examDate = parsed.date;
     }
+    if (req.body.leaderboardVisible !== undefined) {
+      if (typeof req.body.leaderboardVisible !== 'boolean') {
+        res.status(400).json({ success: false, message: 'Thiết lập bảng xếp hạng không hợp lệ.' });
+        return;
+      }
+      data.leaderboardVisible = req.body.leaderboardVisible;
+    }
     if (!Object.keys(data).length) { res.status(400).json({ success: false, message: 'Không có gì để cập nhật.' }); return; }
-    const user = await prisma.user.update({
-      where: { id: userId },
-      data,
-      select: PROFILE_SELECT,
+    const user = await prisma.$transaction(async (tx) => {
+      if (data.targetScore !== undefined || data.examDate !== undefined) {
+        await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
+      }
+      const previous = await tx.user.findUniqueOrThrow({ where: { id: userId }, select: { targetScore: true, examDate: true } });
+      const updated = await tx.user.update({ where: { id: userId }, data, select: PROFILE_SELECT });
+      if (previous.targetScore !== updated.targetScore || previous.examDate?.getTime() !== updated.examDate?.getTime()) {
+        await tx.studyRecord.create({ data: {
+          userId, kind: 'GOAL', key: randomUUID(),
+          value: { targetScore: updated.targetScore, examDate: updated.examDate?.toISOString() ?? null },
+        } });
+      }
+      return updated;
     });
     res.json({ success: true, message: 'Cập nhật hồ sơ thành công.', data: { user } });
   } catch (error: any) {
@@ -74,6 +92,57 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
       return;
     }
     res.status(500).json({ success: false, message: 'Không thể cập nhật hồ sơ lúc này.' });
+  }
+};
+
+export const exportProfileData = async (req: Request, res: Response): Promise<void> => {
+  const userId = req.user!.id;
+  try {
+    const [profile, vocabulary, attempts, practiceSessions, mistakeReviews, studyRecords, contentReports] = await prisma.$transaction([
+      prisma.user.findUniqueOrThrow({ where: { id: userId }, select: PROFILE_SELECT }),
+      prisma.vocabulary.findMany({ where: { userId } }),
+      prisma.testAttempt.findMany({
+        where: { userId }, omit: { examSnapshot: true }, include: { answers: true, test: { select: { title: true } } },
+      }),
+      prisma.practiceSession.findMany({ where: { userId } }),
+      prisma.mistakeReview.findMany({ where: { userId } }),
+      prisma.studyRecord.findMany({ where: { userId } }),
+      prisma.contentReport.findMany({ where: { userId } }),
+    ]);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({ success: true, data: { profile, vocabulary, attempts, practiceSessions, mistakeReviews, studyRecords, contentReports } });
+  } catch (error) {
+    console.error('[Profile export]', error);
+    res.status(500).json({ success: false, message: 'Không thể xuất dữ liệu lúc này.' });
+  }
+};
+
+export const requestProfileDeletion = async (req: Request, res: Response): Promise<void> => {
+  if (req.body?.confirm !== true) {
+    res.status(400).json({ success: false, message: 'Cần xác nhận yêu cầu xóa dữ liệu.' });
+    return;
+  }
+  const userId = req.user!.id;
+  try {
+    await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${userId} FOR UPDATE`;
+      const recent = await tx.auditLog.findFirst({
+        where: {
+          actorId: userId, action: 'PROFILE_DELETION_REQUESTED',
+          createdAt: { gte: new Date(Date.now() - 7 * 86400_000) },
+        },
+        select: { id: true },
+      });
+      if (!recent) {
+        await tx.auditLog.create({
+          data: { actorId: userId, action: 'PROFILE_DELETION_REQUESTED', entity: 'User', entityId: userId },
+        });
+      }
+    });
+    res.status(202).json({ success: true, message: 'Đã ghi nhận yêu cầu để quản trị viên xử lý.' });
+  } catch (error) {
+    console.error('[Deletion request]', error);
+    res.status(500).json({ success: false, message: 'Chưa gửi được yêu cầu xóa dữ liệu.' });
   }
 };
 
@@ -96,9 +165,12 @@ export const changePassword = async (req: Request, res: Response): Promise<void>
     const hashed = await bcrypt.hash(newPassword, 10);
     await prisma.$transaction([
       prisma.user.update({ where: { id: userId }, data: { password: hashed, mustChangePassword: false } }),
-      prisma.refreshToken.updateMany({ where: { userId, revokedAt: null }, data: { revokedAt: new Date() } }),
+      prisma.refreshToken.updateMany({
+        where: { userId, revokedAt: null, ...(req.user?.jti ? { jti: { not: req.user.jti } } : {}) },
+        data: { revokedAt: new Date() },
+      }),
     ]);
-    clearRateLimit(req);
+    await clearRateLimit(req);
     res.json({ success: true, message: 'Đổi mật khẩu thành công. Các thiết bị khác đã bị đăng xuất.' });
   } catch {
     res.status(500).json({ success: false, message: 'Không thể đổi mật khẩu lúc này.' });
@@ -150,9 +222,9 @@ export const register = async (req: Request, res: Response): Promise<void> => {
       },
     });
 
-    const token = signAccessToken(newUser.id, newUser.role);
-    const refreshToken = await issueRefreshToken(newUser.id, req.ip, req.headers['user-agent']);
-    clearRateLimit(req);
+    const { raw: refreshToken, jti } = await issueRefreshToken(newUser.id, req.ip, req.headers['user-agent']);
+    const token = signAccessToken(newUser.id, newUser.role, jti);
+    await clearRateLimit(req);
 
     const user = publicUser({ ...newUser, mustChangePassword: false });
     res.status(201).json({
@@ -202,10 +274,24 @@ export const login = async (req: Request, res: Response): Promise<void> => {
     }
 
     // 4. Tạo vé thông hành (JWT Token)
-    const token = signAccessToken(user.id, user.role);
-    const refreshToken = await issueRefreshToken(user.id, req.ip, req.headers['user-agent']);
+    if (user.totpSecret) {
+      const step = findTotpStep(unsealTotp(user.totpSecret), req.body.otp);
+      const accepted = step !== null && (await prisma.user.updateMany({
+        where: { id: user.id, totpSecret: user.totpSecret, OR: [{ totpLastStep: null }, { totpLastStep: { lt: step } }] },
+        data: { totpLastStep: step },
+      })).count === 1;
+      if (!accepted) {
+        res.status(403).json({
+          success: false, code: 'OTP_REQUIRED',
+          message: req.body.otp ? 'Mã xác thực sai, đã dùng hoặc hết hạn.' : 'Nhập mã từ ứng dụng xác thực.',
+        });
+        return;
+      }
+    }
+    const { raw: refreshToken, jti } = await issueRefreshToken(user.id, req.ip, req.headers['user-agent'], user);
+    const token = signAccessToken(user.id, user.role, jti);
     // Giữ counter IP (chống xen kẽ login đúng để reset brute-force), chỉ xóa bucket email này.
-    clearRateLimit(req, { keepIp: true });
+    await clearRateLimit(req, { keepIp: true });
 
     const publicInfo = publicUser(user);
     res.status(200).json({
@@ -217,6 +303,10 @@ export const login = async (req: Request, res: Response): Promise<void> => {
       data: { token, refreshToken, user: publicInfo },
     });
   } catch (error) {
+    if (error instanceof Error && 'statusCode' in error && error.statusCode === 409) {
+      res.status(409).json({ success: false, message: error.message });
+      return;
+    }
     console.error(error);
     res.status(500).json({ success: false, message: 'Lỗi server khi đăng nhập!' });
   }
@@ -230,7 +320,7 @@ export const refreshAccessToken = async (req: Request, res: Response): Promise<v
       return;
     }
     const rotated = await rotateRefreshToken(refreshToken, req.ip, req.headers['user-agent']);
-    clearRateLimit(req);
+    await clearRateLimit(req);
     res.json({ success: true, token: rotated.accessToken, refreshToken: rotated.refreshToken, data: { token: rotated.accessToken, refreshToken: rotated.refreshToken } });
   } catch (error: any) {
     const status = error?.statusCode === 403 ? 403 : 401;
@@ -323,14 +413,23 @@ export const resetPassword = async (req: Request, res: Response): Promise<void> 
       return;
     }
     const hashed = await bcrypt.hash(newPassword, 10);
-    await prisma.$transaction([
-      prisma.user.update({ where: { id: reset.userId }, data: { password: hashed, mustChangePassword: false } }),
-      prisma.passwordResetToken.update({ where: { id: reset.id }, data: { usedAt: new Date() } }),
-      // Vô hiệu các link reset còn lại + mọi phiên đăng nhập của user
-      prisma.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null, id: { not: reset.id } }, data: { usedAt: new Date() } }),
-      prisma.refreshToken.updateMany({ where: { userId: reset.userId, revokedAt: null }, data: { revokedAt: new Date() } }),
-    ]);
-    clearRateLimit(req);
+    const changed = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "users" WHERE "id" = ${reset.userId} FOR UPDATE`;
+      const now = new Date();
+      const consumed = await tx.passwordResetToken.updateMany({
+        where: { id: reset.id, usedAt: null, expiresAt: { gt: now } },
+        data: { usedAt: now },
+      });
+      if (!consumed.count) return false;
+      await tx.user.update({ where: { id: reset.userId }, data: { password: hashed, mustChangePassword: false } });
+      await tx.passwordResetToken.updateMany({ where: { userId: reset.userId, usedAt: null }, data: { usedAt: now } });
+      await tx.refreshToken.updateMany({ where: { userId: reset.userId, revokedAt: null }, data: { revokedAt: now } });
+      return true;
+    });
+    if (!changed) {
+      res.status(400).json({ success: false, message: 'Token đã hết hạn hoặc không hợp lệ.' });
+      return;
+    }
     res.json({ success: true, message: 'Đặt lại mật khẩu thành công.' });
   } catch {
     res.status(500).json({ success: false, message: 'Không thể đặt lại mật khẩu lúc này.' });

@@ -1,6 +1,7 @@
+import { saveWord } from '../lib/pending-vocab';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { API_BASE_URL, fetchApi, getAccessToken } from '../lib/api';
+import { useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { API_BASE_URL, fetchApi, getAccessToken, resolveMediaUrl } from '../lib/api';
 import { parseOptionsStrict } from '../lib/options';
 import { 
   Clock, 
@@ -38,13 +39,39 @@ interface AnswerState {
   selectedOption: string;
 }
 
+function ExamDialog({ title, onClose, children }: React.PropsWithChildren<{ title: string; onClose: () => void }>) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const element = dialog.current;
+    element?.showModal();
+    return () => element?.close();
+  }, []);
+  return (
+    <dialog ref={dialog} aria-label={title} onCancel={onClose}
+      className="m-auto max-h-[90vh] w-[min(90vw,28rem)] rounded-card bg-transparent p-0 backdrop:bg-slate-900/50">
+      {children}
+    </dialog>
+  );
+}
+
 export default function TestRoom() {
   const { id: testId } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const section = params.get('section') ?? 'FULL';
+  const currentPart = useRef<number | null>(null);
+  const partSeconds = useRef<Record<string, number>>({});
+
   
   // --- STATES ---
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [saveMessage, setSaveMessage] = useState('');
+  const [submitError, setSubmitError] = useState('');
+  const [canStart, setCanStart] = useState(false);
+  const [readiness, setReadiness] = useState<{ missingListening: number } | null>(null);
+  const [audioNotice, setAudioNotice] = useState('');
+  const audioPositions = useRef(new WeakMap<HTMLAudioElement, number>());
   const [testInfo, setTestInfo] = useState<{ title: string; duration: number; format?: string } | null>(null);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [attemptId, setAttemptId] = useState<string | null>(null);
@@ -56,6 +83,9 @@ export default function TestRoom() {
   // Đề STANDARD chia giờ như thi thật: hết 45' phần Nghe thì khóa đáp án Part 1-4.
   const [testFormat, setTestFormat] = useState<'STANDARD' | 'CUSTOM'>('CUSTOM');
   const [listeningLocked, setListeningLocked] = useState(false);
+  const splitSections = testFormat === 'STANDARD' && section === 'FULL';
+  const activeQuestions = questions.map((question, index) => ({ question, index }))
+    .filter(({ question }) => !splitSections || (question.partNumber <= 4) !== listeningLocked);
   const [listeningLeft, setListeningLeft] = useState<number | null>(null);
   const listeningDeadlineRef = useRef<number>(0);
   
@@ -93,6 +123,15 @@ export default function TestRoom() {
 
   // --- REFS (Dành cho Background Sync & Timer không gây re-render) ---
   const answersRef = useRef<AnswerState[]>([]);
+  const savedAnswers = useRef(new Map<string, string>());
+  const revision = useRef(0);
+  const syncInFlight = useRef<Promise<boolean> | null>(null);
+  const autoFailed = useRef(false);
+  const revisionConflict = useRef(false);
+
+  const pendingAnswers = () => answersRef.current.filter(
+    ({ questionId, selectedOption }) => savedAnswers.current.get(questionId) !== selectedOption,
+  );
   const cheatCountRef = useRef<number>(0);
   // deadlineAt do SERVER chốt (epoch ms, đã bù lệch đồng hồ client/server).
   // Đồng hồ hiển thị suy ra từ mốc này, không tin timeLeft trong localStorage.
@@ -114,26 +153,27 @@ export default function TestRoom() {
   useEffect(() => {
     const initRoom = async () => {
       try {
-        // 1. Lấy thông tin đề thi
-        const testRes = await fetchApi(`/tests/${testId}`);
-        if (!testRes.success && testRes.status !== 'success') throw new Error(testRes.message || 'Không tải được đề thi.');
-        
-        const data = testRes.data.test || testRes.data;
-        setTestInfo({ title: data.title, duration: data.duration, format: data.format });
-        if (data.format === 'STANDARD') setTestFormat('STANDARD');
-        
-        
-        const rawQuestions = data.questions || [];
-        const formattedQuestions = rawQuestions.map((item: any) => item.question || item);
-        setQuestions(formattedQuestions);
-        
+        setLoading(true);
+        const testRes = await fetchApi(`/tests/${testId}/readiness?section=${encodeURIComponent(section)}`);
+        const data = testRes.data.test;
+        setTestInfo(data);
+        if (data.format === 'STANDARD' && !testRes.data.resume && !canStart) {
+          setReadiness({ missingListening: testRes.data.missingListening });
+          return;
+        }
+        setReadiness(null);
+
         // Reuse the existing in-progress attempt when the student returns.
         const startRes = await fetchApi('/tests/attempts/start', {
           method: 'POST',
-          body: JSON.stringify({ testId })
+          body: JSON.stringify({ testId, section })
         });
         if (!startRes.success && startRes.status !== 'success') throw new Error(startRes.message || 'Không thể bắt đầu lượt thi.');
         const attempt = startRes.data;
+        setTestInfo(attempt.test);
+        setQuestions(attempt.test.questions);
+        partSeconds.current = attempt.partSeconds ?? {};
+        currentPart.current = attempt.test.questions[0]?.partNumber ?? null;
         // Chốt deadline theo giờ server (bù lệch đồng hồ client). Fallback cho BE cũ.
         const skew = attempt.serverTime ? Date.now() - new Date(attempt.serverTime).getTime() : 0;
         clockSkewRef.current = skew;
@@ -143,15 +183,21 @@ export default function TestRoom() {
         deadlineAtRef.current = deadlineMs;
         const attemptFormat = (attempt.test?.format || data.format) === 'STANDARD' ? 'STANDARD' : 'CUSTOM';
         setTestFormat(attemptFormat);
+        listeningDeadlineRef.current = 0;
         if (attempt.listeningDeadlineAt) {
           listeningDeadlineRef.current = new Date(attempt.listeningDeadlineAt).getTime();
-        } else if (attemptFormat === 'STANDARD') {
+        } else if (attemptFormat === 'STANDARD' && section === 'FULL') {
           // Fallback lượt cũ thiếu mốc Nghe: phần Nghe 45' đầu của tổng 120' => hết trước deadline 75'.
           listeningDeadlineRef.current = deadlineMs - 75 * 60 * 1000;
         }
-        if (attempt.listeningLocked) setListeningLocked(true);
+        setListeningLocked(Boolean(attempt.listeningLocked));
         const initialTime = Math.max(0, Math.floor((deadlineMs - (Date.now() - skew)) / 1000));
-        let restoredAnswers = (attempt.answers || []).filter((answer: AnswerState) => answer.selectedOption);
+        const serverAnswers: AnswerState[] = (attempt.answers || []).filter((answer: AnswerState) => answer.selectedOption);
+        const restored = new Map(serverAnswers.map((answer) => [answer.questionId, answer]));
+        savedAnswers.current = new Map(serverAnswers.map(({ questionId, selectedOption }) => [questionId, selectedOption]));
+        revision.current = attempt.answerRevision ?? 0;
+        autoFailed.current = false;
+        revisionConflict.current = false;
         const attemptDraftKey = draftKeyFor(attempt.id);
         try {
           // Ưu tiên draft của đúng attempt hiện tại; draft lạ (kỳ thi trước) thì bỏ.
@@ -172,7 +218,17 @@ export default function TestRoom() {
           if (draft && draft.attemptId && draft.attemptId !== attempt.id) {
             // Draft của lượt khác lọt vào: bỏ, không đè đáp án server.
           } else {
-            if (Array.isArray(draft.answers) && draft.answers.length > restoredAnswers.length) restoredAnswers = draft.answers;
+            if (Array.isArray(draft.pending)) {
+              for (const item of draft.pending) {
+                if ((restored.get(item.questionId)?.selectedOption ?? null) === item.previous) {
+                  restored.set(item.questionId, { questionId: item.questionId, selectedOption: item.selectedOption });
+                }
+              }
+            } else if (Array.isArray(draft.answers)) {
+              for (const answer of draft.answers as AnswerState[]) {
+                if (!restored.has(answer.questionId)) restored.set(answer.questionId, answer);
+              }
+            }
             if (Array.isArray(draft.savedQuestionIds)) setSavedQuestionIds(draft.savedQuestionIds);
           }
           // Không phục hồi timeLeft từ draft: đồng hồ duy nhất là deadlineAt của server.
@@ -180,6 +236,7 @@ export default function TestRoom() {
         setTimeLeft(initialTime);
         setCheatCount(attempt.cheatWarningCount || 0);
         cheatCountRef.current = attempt.cheatWarningCount || 0;
+        const restoredAnswers = [...restored.values()];
         setAnswers(restoredAnswers);
         answersRef.current = restoredAnswers;
         setAttemptId(attempt.id);
@@ -193,7 +250,7 @@ export default function TestRoom() {
     };
 
     if (testId) initRoom();
-  }, [testId, navigate]);
+  }, [testId, navigate, canStart, section]);
 
   // --- 2. HỆ THỐNG ANTI-CHEAT ---
   useEffect(() => {
@@ -217,29 +274,18 @@ export default function TestRoom() {
     setShowSubmitModal(false);
     setSubmitting(true);
 
+    setSubmitError('');
     try {
-      // Sync cuối (không gửi timeRemaining: server tự tính từ deadlineAt).
-      // Sync có thể 409 hết giờ -> vẫn nộp tiếp trong ân hạn 30s của server.
-      try {
-        await fetchApi(`/tests/attempts/${attemptId}/sync`, {
-          method: 'PATCH',
-          body: JSON.stringify({
-            cheatWarningCount: cheatCountRef.current,
-            answers: answersRef.current,
-          }),
-        });
-      } catch (syncErr) {
-        console.warn('Sync cuối thất bại, vẫn nộp bài:', syncErr);
-      }
+      await syncInFlight.current;
       const res = await fetchApi(`/tests/attempts/${attemptId}/submit`, {
         method: 'POST',
         // Nộp đề 200 câu + transaction chấm có thể quá 15s mặc định → nới riêng 60s.
         // BE idempotent (nộp 2 lần trả alreadySubmitted) nên timeout rồi bấm lại vẫn an toàn.
         timeoutMs: 60000,
         body: JSON.stringify({
-          answers: answersRef.current,
-          // Gửi cả 2 key để khớp sync (cheatWarningCount) lẫn submit (cheatCount) của BE.
-          cheatCount: cheatCountRef.current,
+          answers: pendingAnswers(),
+          expectedRevision: revision.current,
+          partSeconds: partSeconds.current,
           cheatWarningCount: cheatCountRef.current,
         })
       });
@@ -248,23 +294,23 @@ export default function TestRoom() {
         if (res.data?.isLate) alert('Bài đã hết giờ nhưng vẫn nộp kịp trong thời gian ân hạn của hệ thống.');
         setShowSubmitModal(false);
         navigate(`/tests/review/${attemptId}`);
-        localStorage.removeItem(draftKeyFor(attemptId));
-        localStorage.removeItem(legacyDraftKey);
+        try {
+          localStorage.removeItem(draftKeyFor(attemptId));
+          localStorage.removeItem(legacyDraftKey);
+        } catch { /* Storage unavailable. */ }
       } else {
         throw new Error(res.message);
       }
     } catch (err: any) {
-      const expired = /hết giờ|quá hạn|expired/i.test(err.message || '') || err?.status === 410;
-      if (expired || autoSubmit) {
-        alert('Bài thi đã hết giờ theo giờ hệ thống. Lượt thi này đã được đóng.');
+      if (err?.status === 410) {
+        try { localStorage.removeItem(draftKeyFor(attemptId)); } catch { /* Storage unavailable. */ }
+        alert(err.message || 'Lượt thi đã đóng.');
         navigate('/tests');
-        if (attemptId) {
-          localStorage.removeItem(draftKeyFor(attemptId));
-          localStorage.removeItem(legacyDraftKey);
-        }
         return;
       }
-      alert(err.message || 'Lỗi trong quá trình nộp bài.');
+      autoFailed.current = autoSubmit;
+      if (err?.code === 'ANSWER_REVISION_CONFLICT') revisionConflict.current = true;
+      setSubmitError(err.message || 'Chưa xác nhận nộp bài. Bản nháp được giữ để bạn thử lại.');
       submittingRef.current = false;
       setSubmitting(false);
     }
@@ -275,15 +321,15 @@ export default function TestRoom() {
     if (loading || !attemptId || submitting) return;
 
     const tick = () => {
-      const remaining = Math.max(0, Math.floor((deadlineAtRef.current - (Date.now() - clockSkewRef.current)) / 1000));
+      const remaining = Math.max(0, Math.ceil((deadlineAtRef.current - (Date.now() - clockSkewRef.current)) / 1000));
       setTimeLeft(remaining);
       // Đề chuẩn: đồng hồ Nghe riêng — hết 45' thì khóa Part 1-4 (vẫn làm tiếp phần Đọc).
       if (testFormat === 'STANDARD' && listeningDeadlineRef.current) {
-        const listenLeft = Math.max(0, Math.floor((listeningDeadlineRef.current - (Date.now() - clockSkewRef.current)) / 1000));
+        const listenLeft = Math.max(0, Math.ceil((listeningDeadlineRef.current - (Date.now() - clockSkewRef.current)) / 1000));
         setListeningLeft(listenLeft);
         if (listenLeft <= 0) setListeningLocked(true);
       }
-      if (remaining <= 0) void handleSubmit(true); // Hết giờ (giờ server) -> tự động nộp
+      if (remaining <= 0 && !autoFailed.current) void handleSubmit(true); // Hết giờ (giờ server) -> tự động nộp
     };
     tick();
     const timer = setInterval(tick, 1000);
@@ -298,17 +344,22 @@ export default function TestRoom() {
     try {
       localStorage.setItem(
         draftKeyFor(attemptId),
-        JSON.stringify({ attemptId, answers, cheatCount, savedQuestionIds, updatedAt: Date.now() }),
+        JSON.stringify({
+          attemptId, cheatCount, savedQuestionIds,
+          pending: pendingAnswers().map((answer) => ({
+            ...answer, previous: savedAnswers.current.get(answer.questionId) ?? null,
+          })),
+        }),
       );
     } catch { /* quota đầy: bỏ qua, server autosave vẫn giữ bài */ }
-  }, [answers, cheatCount, savedQuestionIds, attemptId, submitting]);
+  }, [answers, cheatCount, savedQuestionIds, attemptId, submitting, saveMessage]);
 
   useEffect(() => {
     if (!attemptId || submitting) return;
 
     const saveBeforeExit = () => {
       const token = getAccessToken();
-      if (!token) return;
+      if (!token || revisionConflict.current || syncInFlight.current) return;
       void fetch(`${API_BASE_URL}/tests/attempts/${attemptId}/sync`, {
         method: 'PATCH',
         keepalive: true,
@@ -318,59 +369,97 @@ export default function TestRoom() {
         },
         body: JSON.stringify({
           cheatWarningCount: cheatCountRef.current,
-          answers: answersRef.current,
+          answers: pendingAnswers(),
+          expectedRevision: revision.current,
+          partSeconds: partSeconds.current,
         }),
-      });
+      }).catch(() => undefined);
     };
 
-    window.addEventListener('beforeunload', saveBeforeExit);
-    return () => window.removeEventListener('beforeunload', saveBeforeExit);
+    window.addEventListener('pagehide', saveBeforeExit);
+    return () => window.removeEventListener('pagehide', saveBeforeExit);
   }, [attemptId, submitting]);
 
-  // --- 5. AUTO-SAVE NGẦM (BACKGROUND SYNC) MỖI 30S ---
+  const syncAnswers = () => {
+    if (!attemptId || submittingRef.current || revisionConflict.current || syncInFlight.current) return;
+    const pending = pendingAnswers();
+    setSaveMessage('Đang lưu bài…');
+    syncInFlight.current = fetchApi(`/tests/attempts/${attemptId}/sync`, {
+      method: 'PATCH',
+      body: JSON.stringify({ cheatWarningCount: cheatCountRef.current, answers: pending, expectedRevision: revision.current, partSeconds: partSeconds.current }),
+    }).then((result) => {
+      if (typeof result.answerRevision === 'number') revision.current = result.answerRevision;
+      const confirmed = Array.isArray(result.savedQuestionIds) ? new Set(result.savedQuestionIds) : null;
+      for (const answer of pending) {
+        const question = questions.find((item) => item.id === answer.questionId);
+        if (confirmed && !confirmed.has(answer.questionId)) continue;
+        if (result.listeningLocked && question && question.partNumber >= 1 && question.partNumber <= 4) continue;
+        savedAnswers.current.set(answer.questionId, answer.selectedOption);
+      }
+      if (result.listeningLocked) setListeningLocked(true);
+      setSaveMessage('Đã đồng bộ với máy chủ.');
+      return Boolean(result.forceSubmit);
+    }).catch((error) => {
+      if (error?.code === 'ANSWER_REVISION_CONFLICT') revisionConflict.current = true;
+      setSaveMessage(revisionConflict.current ? error.message : 'Chưa đồng bộ được. Bản nháp vẫn được giữ.');
+      return /hết giờ/i.test(error?.message || '') && !autoFailed.current;
+    });
+    void syncInFlight.current.then((shouldSubmit) => {
+      syncInFlight.current = null;
+      if (shouldSubmit) void handleSubmit(true);
+      else if (!revisionConflict.current && pendingAnswers().some(
+        (answer) => !pending.some((item) => item.questionId === answer.questionId && item.selectedOption === answer.selectedOption),
+      )) syncAnswers();
+    });
+  };
+
   useEffect(() => {
     if (loading || !attemptId || submitting) return;
+    const interval = window.setInterval(syncAnswers, 15_000);
+    window.addEventListener('online', syncAnswers);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('online', syncAnswers);
+    };
+  }, [loading, attemptId, submitting, questions]);
 
-    const syncInterval = setInterval(() => {
-      fetchApi(`/tests/attempts/${attemptId}/sync`, {
-        method: 'PATCH',
-        body: JSON.stringify({
-          cheatWarningCount: cheatCountRef.current,
-          answers: answersRef.current
-        })
-      }).then((res) => {
-        // Đồng bộ deadline từ server (chống lệch đồng hồ), rồi mới suy giờ hiển thị.
-        if (res?.deadlineAt) {
-          const ms = new Date(res.deadlineAt).getTime();
-          if (Number.isFinite(ms)) deadlineAtRef.current = ms;
-        }
-        if (res?.listeningLocked) setListeningLocked(true);
-        // Server hết giờ hoặc cheat vượt ngưỡng -> nộp ngay, không chờ timer.
-        if (res?.forceSubmit) void handleSubmit(true);
-        else if (typeof res?.serverRemaining === 'number') {
-          const remaining = Math.max(0, res.serverRemaining);
-          setTimeLeft(remaining);
-          if (remaining <= 0) void handleSubmit(true);
-        }
-      }).catch((err) => {
-        // fetchApi ném Error khi 409: hết giờ -> tự nộp để kịp ân hạn server.
-        if (/hết giờ|expired/i.test(err?.message || '')) void handleSubmit(true);
-        else console.error('Lỗi Auto-save ngầm:', err); // Silent fail
-      });
-    }, 30000); // 30 giây
+  useEffect(() => {
+    if (loading || !attemptId || submitting || (!pendingAnswers().length && !cheatCount)) return;
+    const timeout = window.setTimeout(syncAnswers, 500);
+    return () => window.clearTimeout(timeout);
+  }, [answers, cheatCount, loading, attemptId, submitting]);
 
-    return () => clearInterval(syncInterval);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [loading, attemptId, submitting]);
+  useEffect(() => {
+    if (!attemptId || !questions.length) return;
+    const observer = new IntersectionObserver((entries) => {
+      const foremost = entries.filter((item) => item.isIntersecting).sort((a, b) => a.boundingClientRect.top - b.boundingClientRect.top)[0];
+      const part = Number((foremost?.target as HTMLElement | undefined)?.dataset.examPart);
+      if (part >= 1 && part <= 7) currentPart.current = part;
+    }, { rootMargin: '-22% 0px -52% 0px', threshold: 0 });
+    roomRef.current?.querySelectorAll('[data-exam-part]').forEach((element) => observer.observe(element));
+    const timer = window.setInterval(() => {
+      const part = currentPart.current;
+      if (part && !document.hidden && !submittingRef.current && Date.now() - clockSkewRef.current < deadlineAtRef.current) {
+        partSeconds.current[String(part)] = (partSeconds.current[String(part)] ?? 0) + 1;
+      }
+    }, 1000);
+    return () => { observer.disconnect(); window.clearInterval(timer); };
+  }, [attemptId, questions, listeningLocked]);
+
+  useEffect(() => {
+    if (!splitSections || !listeningLocked) return;
+    currentPart.current = questions.find(question => question.partNumber >= 5)?.partNumber ?? null;
+    window.scrollTo({ top: 0 });
+  }, [splitSections, listeningLocked, questions]);
 
   // --- HANDLERS ---
   const handleSelectAnswer = useCallback((questionId: string, option: string) => {
+    currentPart.current = questions.find((question) => question.id === questionId)?.partNumber ?? null;
+    if (submittingRef.current || Date.now() - clockSkewRef.current >= deadlineAtRef.current) return;
     // Phòng thủ sâu: Part Nghe đã chốt giờ thì bỏ qua chọn mới ngay ở client
     // (kể cả khi radio bị bật lại bằng devtools) để UI không hiện đáp án mà server sẽ loại.
-    if (listeningLocked) {
-      const target = questions.find((q) => q.id === questionId);
-      if (target && target.partNumber >= 1 && target.partNumber <= 4) return;
-    }
+    if (splitSections && currentPart.current && (currentPart.current <= 4) ===
+      (Date.now() - clockSkewRef.current >= listeningDeadlineRef.current)) return;
     setAnswers(prev => {
       const existing = prev.find(a => a.questionId === questionId);
       if (existing) {
@@ -378,7 +467,7 @@ export default function TestRoom() {
       }
       return [...prev, { questionId, selectedOption: option }];
     });
-  }, [listeningLocked, questions]);
+  }, [splitSections, questions]);
 
   const saveQuestionAsVocabulary = async (question: Question) => {
     if (savedQuestionIds.includes(question.id)) return;
@@ -387,13 +476,10 @@ export default function TestRoom() {
     const meaning = window.prompt('Nhập nghĩa tiếng Việt:');
     if (!meaning) return;
     try {
-      await fetchApi('/vocab', { method: 'POST', body: JSON.stringify({ word, meaning }) });
-    } catch {
-      // Offline: xếp hàng đồng bộ lại khi vào trang Vocab (cùng key).
-      try {
-        const pending = JSON.parse(localStorage.getItem('toeic-pending-vocab') || '[]');
-        localStorage.setItem('toeic-pending-vocab', JSON.stringify([...pending, { word, meaning }]));
-      } catch { /* localStorage hỏng/đầy: bỏ qua, vẫn đánh dấu đã lưu */ }
+      if (await saveWord({ word, meaning }) === 'pending') setSaveMessage('Từ vựng đang chờ đồng bộ.');
+    } catch (error) {
+      setSaveMessage(error instanceof Error ? error.message : 'Không lưu được từ vựng.');
+      return;
     }
     setSavedQuestionIds((current) => [...current, question.id]);
   };
@@ -410,7 +496,9 @@ export default function TestRoom() {
 
   const scrollToQuestion = (qId: string) => {
     const el = document.getElementById(`question-${qId}`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!el) return;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ behavior: 'smooth', block: 'center' });
   };
 
   // Phụ trách phát audio: trong phòng thi nhiều đoạn audio, play đoạn mới thì dừng các đoạn khác.
@@ -427,12 +515,49 @@ export default function TestRoom() {
   // parseOptions strict dùng chung từ lib/options (trả null khi hỏng để báo rõ).
   const parseOptions = parseOptionsStrict;
 
+  const testSound = async () => {
+    try {
+      const context = new AudioContext();
+      const tone = context.createOscillator();
+      const volume = context.createGain();
+      volume.gain.value = 0.08;
+      tone.connect(volume).connect(context.destination);
+      tone.onended = () => { void context.close(); };
+      await context.resume();
+      tone.start();
+      tone.stop(context.currentTime + 0.3);
+      setAudioNotice('Đã phát âm thử. Kiểm tra loa hoặc tai nghe nếu chưa nghe thấy.');
+    } catch {
+      setAudioNotice('Không thể phát âm thử. Hãy kiểm tra cài đặt âm thanh.');
+    }
+  };
+
   if (loading) {
     return (
       <div className="min-h-screen bg-background flex flex-col items-center justify-center">
         <Loader2 className="w-12 h-12 animate-spin text-primary-600 mb-4" />
         <p className="text-lg font-medium text-slate-600">Đang khởi tạo phòng thi...</p>
       </div>
+    );
+  }
+
+  if (readiness) {
+    return (
+      <section className="page page-md py-12">
+        <div className="card space-y-4">
+          <h1 className="text-xl font-semibold">{testInfo?.title}</h1>
+          <p>{section === 'READING'
+            ? `Phần Reading có ${testInfo?.duration ?? 75} phút. Đồng hồ bắt đầu khi vào phòng thi.`
+            : 'Phần Nghe bắt đầu cùng đồng hồ thi. Đề chuẩn phát ở tốc độ gốc và hạn chế tua đoạn.'}</p>
+          {readiness.missingListening > 0 && <p role="alert">Đề còn {readiness.missingListening} câu Nghe thiếu audio.</p>}
+          <div className="flex gap-3 flex-wrap">
+            {section !== 'READING' && <button className="btn-secondary" onClick={testSound}>Thử âm thanh</button>}
+            <button className="btn-primary" disabled={readiness.missingListening > 0} onClick={() => setCanStart(true)}>Bắt đầu thi</button>
+            <button className="btn-secondary" onClick={() => navigate('/tests')}>Quay lại</button>
+          </div>
+          {audioNotice && <p role="status">{audioNotice}</p>}
+        </div>
+      </section>
     );
   }
 
@@ -467,7 +592,7 @@ export default function TestRoom() {
           </div>
           
           <div className="flex items-center gap-3 sm:gap-6">
-            {testFormat === 'STANDARD' && (
+            {testFormat === 'STANDARD' && section === 'FULL' && (
               <div
                 title={listeningLocked ? 'Đã hết 45 phút phần Nghe — đáp án Part 1-4 đã chốt' : 'Phần Nghe (Part 1-4) còn lại — hết giờ sẽ chốt đáp án Nghe, vẫn làm tiếp phần Đọc'}
                 className={`flex items-center gap-2 font-mono text-base sm:text-xl font-semibold px-3 sm:px-4 py-1.5 rounded-lg ${listeningLocked || (listeningLeft !== null && listeningLeft < 300) ? 'bg-danger-50 text-danger-600' : 'bg-info-50 text-info-600'}`}
@@ -511,7 +636,7 @@ export default function TestRoom() {
               Đã hết 45 phút phần Nghe — đáp án Part 1–4 đã được chốt theo giờ hệ thống. Bạn vẫn làm tiếp phần Đọc bình thường.
             </div>
           )}
-          {questions.map((q, index) => {
+          {activeQuestions.map(({ question: q, index }) => {
             // Xác định xem câu hỏi này có cần hiển thị Audio hoặc Passage mới không
             const prevQ = questions[index - 1];
             const isNewGroup = !prevQ || prevQ.groupId !== q.groupId;
@@ -532,11 +657,25 @@ export default function TestRoom() {
                       <div className="mb-4">
                         <audio
                           controls
-                          controlsList="nodownload"
+                          preload="none"
+                          controlsList={testFormat === 'STANDARD' ? 'nodownload noplaybackrate' : 'nodownload'}
                           className="w-full h-12 outline-none"
                           onPlay={(e) => pauseOtherAudios(e.currentTarget)}
+                          onTimeUpdate={({ currentTarget }) => {
+                            if (!currentTarget.seeking) audioPositions.current.set(currentTarget, currentTarget.currentTime);
+                          }}
+                          onSeeking={({ currentTarget }) => {
+                            const previous = audioPositions.current.get(currentTarget) ?? 0;
+                            if (testFormat === 'STANDARD' && Math.abs(currentTarget.currentTime - previous) > 0.5) {
+                              currentTarget.currentTime = previous;
+                            }
+                          }}
+                          onRateChange={({ currentTarget }) => {
+                            if (testFormat === 'STANDARD' && currentTarget.playbackRate !== 1) currentTarget.playbackRate = 1;
+                          }}
+                          onError={() => setAudioNotice('Không phát được audio. Kiểm tra kết nối và thử tải lại phòng thi.')}
                         >
-                          <source src={q.group.audioUrl} type="audio/mpeg" />
+                          <source src={resolveMediaUrl(q.group.audioUrl)} />
                           Trình duyệt của bạn không hỗ trợ thẻ audio.
                         </audio>
                       </div>
@@ -544,7 +683,7 @@ export default function TestRoom() {
 
                     {q.group?.imageUrl && (
                       <div className="mb-4 flex justify-center">
-                        <img src={q.group.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200" />
+                        <img src={resolveMediaUrl(q.group.imageUrl)} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200" />
                       </div>
                     )}
 
@@ -557,7 +696,7 @@ export default function TestRoom() {
                 )}
 
                 {/* Câu hỏi trắc nghiệm */}
-                <div id={`question-${q.id}`} className="card sm:p-8 scroll-mt-24">
+                <div id={`question-${q.id}`} data-exam-part={q.partNumber} tabIndex={-1} role="group" aria-label={`Câu ${index + 1}`} className="card sm:p-8 scroll-mt-24">
                   <div className="flex gap-4">
                     <div className="shrink-0 w-8 h-8 rounded-full bg-primary-100 text-primary-700 flex items-center justify-center font-semibold">
                       {index + 1}
@@ -586,7 +725,7 @@ export default function TestRoom() {
                             <label
                               key={optIdx}
                               title={lockedQuestion ? 'Đã hết giờ phần Nghe — đáp án câu này đã chốt' : undefined}
-                              className={`flex items-center p-4 rounded-xl border-2 transition-all ${
+                              className={`flex items-center p-4 rounded-xl border-2 transition-all focus-within:ring-2 focus-within:ring-primary-500 ${
                                 lockedQuestion ? 'cursor-not-allowed opacity-60' : 'cursor-pointer'
                               } ${
                                 isSelected
@@ -597,9 +736,9 @@ export default function TestRoom() {
                               <input
                                 type="radio"
                                 name={`question-${q.id}`}
-                                className="hidden"
+                                className="sr-only"
                                 checked={isSelected}
-                                disabled={lockedQuestion}
+                                disabled={lockedQuestion || submitting || timeLeft <= 0}
                                 onChange={() => handleSelectAnswer(q.id, letter)}
                               />
                               <div className={`w-6 h-6 rounded-full border-2 flex items-center justify-center mr-4 shrink-0 transition-colors ${
@@ -633,7 +772,7 @@ export default function TestRoom() {
             </h3>
             
             <div className="grid grid-cols-5 gap-3">
-              {questions.map((q, index) => {
+              {activeQuestions.map(({ question: q, index }) => {
                 const hasAnswer = !!getSelectedOption(q.id);
                 return (
                   <button
@@ -671,9 +810,17 @@ export default function TestRoom() {
       </main>
 
       {/* --- MODAL XÁC NHẬN NỘP BÀI --- */}
+      {(saveMessage || submitError || audioNotice) && (
+        <div className="page page-lg text-sm pb-4">
+          {saveMessage && <p role="status">{saveMessage}</p>}
+          {submitError && <p className="text-danger-600" role="alert">{submitError}</p>}
+          {audioNotice && <p role="alert" className="text-danger-600">{audioNotice}</p>}
+        </div>
+      )}
+
       {showSubmitModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-sm">
-          <div className="card w-full max-w-sm shadow-xl">
+        <ExamDialog title="Xác nhận nộp bài" onClose={() => setShowSubmitModal(false)}>
+          <div className="card w-full shadow-xl">
             <div className="w-12 h-12 rounded-full bg-primary-50 text-primary-600 flex items-center justify-center mb-4">
               <CheckCircle2 className="w-6 h-6" />
             </div>
@@ -699,15 +846,16 @@ export default function TestRoom() {
               </button>
             </div>
           </div>
-        </div>
+        </ExamDialog>
       )}
 
       {/* --- MODAL ANTI-CHEAT --- */}
       {showCheatModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-danger-900/40 backdrop-blur-sm">
+        <ExamDialog title="Nhắc tập trung" onClose={() => setShowCheatModal(false)}>
           <div className="bg-white rounded-card w-full max-w-md shadow-2xl overflow-hidden border border-danger-100">
             <div className="bg-danger-50 p-6 text-center border-b border-danger-100 relative">
                <button 
+                 aria-label="Đóng nhắc nhở"
                  onClick={() => setShowCheatModal(false)}
                  className="absolute top-4 right-4 text-danger-400 hover:text-danger-600 transition-colors"
                >
@@ -734,8 +882,8 @@ export default function TestRoom() {
               </button>
             </div>
           </div>
-        </div>
-)}
+        </ExamDialog>
+      )}
     </div>
   );
 }

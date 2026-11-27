@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
+import { fetchPracticeSet } from '../lib/practice-grade';
+import React, { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { logPracticeSession } from '../lib/practice-session';
 import { dailyParts, isDailyDone, last7Days, markDailyDone, vnDateKey } from '../lib/daily';
 import QuizRunner, { type RunnerQuestion, type RunnerResult } from '../components/QuizRunner';
@@ -17,7 +18,28 @@ export default function Daily() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(() => isDailyDone(todayKey));
-  const week = last7Days();
+  const [syncedDates, setSyncedDates] = useState<string[]>([]);
+  const [syncError, setSyncError] = useState(false);
+  async function syncDaily() {
+    try {
+      const { data } = await fetchApi('/study/plan/daily');
+      const days = new Set<string>(data);
+      for (const day of last7Days().filter((item) => item.done && !days.has(item.key))) {
+        await fetchApi(`/study/plan/daily/${day.key}`, { method: 'PUT' });
+        days.add(day.key);
+      }
+      setSyncedDates([...days]);
+      if (days.has(todayKey)) setDone(true);
+      setSyncError(false);
+    } catch { setSyncError(true); }
+  }
+  useEffect(() => {
+    void syncDaily();
+    window.addEventListener('online', syncDaily);
+    return () => window.removeEventListener('online', syncDaily);
+  }, [todayKey]);
+
+  const week = last7Days().map((day) => ({ ...day, done: day.done || syncedDates.includes(day.key) }));
 
   const startDaily = async () => {
     setLoading(true);
@@ -25,7 +47,7 @@ export default function Daily() {
     try {
       const settled = await Promise.allSettled(
         parts.map(async (part) => {
-          const res = await fetchApi(`/tests/practice?part=${part}&limit=${perPart}`);
+          const res = await fetchPracticeSet(`/tests/practice?part=${part}&limit=${perPart}`);
           return (res.data?.questions || []) as RunnerQuestion[];
         }),
       );
@@ -61,9 +83,11 @@ export default function Daily() {
       partNumber: null,
       total: result.total,
       correct: result.correct,
+      receipts: result.receipts,
       seconds: result.seconds,
     });
     markDailyDone(todayKey);
+    void syncDaily();
     setDone(true);
   };
 
@@ -90,6 +114,7 @@ export default function Daily() {
 
   return (
     <div className="page page-md space-y-6">
+      {syncError && <p role="status" className="text-sm">Chưa đồng bộ được thử thách. <button className="underline" onClick={() => void syncDaily()}>Thử lại</button></p>}
       <div className="hero hero-sunset">
         <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
         <div className="relative">

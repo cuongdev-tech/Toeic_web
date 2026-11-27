@@ -59,6 +59,7 @@ export class VocabController {
       const userId = req.user?.id;
       const word = typeof req.body.word === 'string' ? req.body.word.trim() : '';
       const meaning = typeof req.body.meaning === 'string' ? req.body.meaning.trim() : '';
+      const example = typeof req.body.example === 'string' ? req.body.example.trim().slice(0, 600) : null;
 
       if (!userId) {
         res.status(401).json({ status: 'error', message: 'Unauthorized' });
@@ -84,7 +85,7 @@ export class VocabController {
       }
       try {
         const newVocab = await prisma.vocabulary.create({
-          data: { userId, word, meaning, status: 0, nextReviewDate: new Date() },
+          data: { userId, word, meaning, example, status: 0, nextReviewDate: new Date() },
         });
         res.status(201).json({ status: 'success', data: { vocab: newVocab } });
       } catch (e: any) {
@@ -282,7 +283,7 @@ export class VocabController {
       if (!isRemembered) {
         const updatedVocab = await prisma.vocabulary.update({
           where: { id: String(id) },
-          data: { status: 0, nextReviewDate: new Date(now.getTime() + 10 * 60 * 1000) },
+          data: { status: 0, nextReviewDate: new Date(now.getTime() + 10 * 60 * 1000), reviewCount: { increment: 1 }, missCount: { increment: 1 } },
         });
         res.status(200).json({ status: 'success', data: { vocab: updatedVocab } });
         return;
@@ -304,7 +305,7 @@ export class VocabController {
 
       const updatedVocab = await prisma.vocabulary.update({
         where: { id: String(id) },
-        data: { status: newStatus, nextReviewDate },
+        data: { status: newStatus, nextReviewDate, reviewCount: { increment: 1 } },
       });
 
       res.status(200).json({ status: 'success', data: { vocab: updatedVocab } });

@@ -1,3 +1,4 @@
+import { accountKey } from './account-storage';
 /** Helper dùng chung cho Thử thách mỗi ngày: key theo ngày VN + đọc lịch sử local. */
 
 const VN_OFFSET_MS = 7 * 60 * 60 * 1000;
@@ -14,7 +15,7 @@ export function vnDateKey(d: Date = new Date()): string {
 }
 
 export function dailyKey(dateKey: string): string {
-  return `toeic-daily-${dateKey}`;
+  return accountKey(`toeic-daily-${dateKey}`);
 }
 
 export function isDailyDone(dateKey: string = vnDateKey()): boolean {

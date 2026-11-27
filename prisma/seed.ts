@@ -1,8 +1,8 @@
-import { PrismaClient } from '@prisma/client';
+import type { Prisma } from '../src/generated/prisma/client';
+import { prisma } from '../src/config/prisma';
 import bcrypt from 'bcrypt';
 import { calculateSectionScores } from '../src/utils/scoring';
-
-const prisma = new PrismaClient();
+import { seriesTargets } from './full-mock/series-targets';
 
 /* RNG có seed để mỗi lần chạy seed cho ra cùng một bộ lịch sử demo. */
 function mulberry32(seed: number) {
@@ -441,18 +441,25 @@ const TEST3_SOLO: QDef[] = [
 ];
 
 async function createTestWithContent(
+  tx: Prisma.TransactionClient,
+  id: string,
   testData: { title: string; description: string; duration: number },
   solo: QDef[],
   groups: GroupDef[],
 ) {
-  const test = await prisma.test.create({ data: { ...testData, status: 'PUBLISHED' } });
+  const renamed = seriesTargets.find(target => target.originalTitle === testData.title)?.title;
+  const existing = await tx.test.findFirst({
+    where: { OR: [{ id }, { title: { in: [testData.title, ...(renamed ? [renamed] : [])] } }] },
+  });
+  if (existing) return existing;
+  const test = await tx.test.create({ data: { id, ...testData, status: 'PUBLISHED', reviewState: 'PUBLISHED' } });
   let order = 0;
   const link = async (questionId: string) => {
     order += 1;
-    await prisma.testQuestion.create({ data: { testId: test.id, questionId, orderIndex: order } });
+    await tx.testQuestion.create({ data: { testId: test.id, questionId, orderIndex: order } });
   };
   for (const q of solo) {
-    const created = await prisma.question.create({
+    const created = await tx.question.create({
       data: {
         groupId: null, partNumber: q.part, questionText: q.text, options: q.options,
         correctAnswer: q.correct, explanation: q.explanation, difficulty: q.difficulty || 'MEDIUM', tags: q.tags,
@@ -461,14 +468,14 @@ async function createTestWithContent(
     await link(created.id);
   }
   for (const g of groups) {
-    const group = await prisma.questionGroup.create({
+    const group = await tx.questionGroup.create({
       data: {
         testId: test.id, title: g.title, partNumber: g.part,
         passageText: g.passage || null, transcript: g.transcript || [],
       },
     });
     for (const q of g.questions) {
-      const created = await prisma.question.create({
+      const created = await tx.question.create({
         data: {
           groupId: group.id, partNumber: q.part, questionText: q.text, options: q.options,
           correctAnswer: q.correct, explanation: q.explanation, difficulty: q.difficulty || 'MEDIUM', tags: q.tags,
@@ -481,54 +488,45 @@ async function createTestWithContent(
 }
 
 async function main() {
-  // Guard prod: deleteMany({}) không where sẽ xóa sạch nếu chạy nhầm production.
-  // Chạy prod bắt buộc: NODE_ENV=production npx prisma db seed -- --confirm
-  if (process.env.NODE_ENV === 'production' && !process.argv.includes('--confirm')) {
-    throw new Error('Từ chối seed trên production khi thiếu cờ --confirm (tránh xóa nhầm dữ liệu thật).');
+  const dbHost = new URL(process.env.DATABASE_URL || 'postgresql://invalid').hostname;
+  if (process.env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '[::1]'].includes(dbHost)) {
+    throw new Error('Dữ liệu demo chỉ được seed trên PostgreSQL local.');
   }
-  console.log('Dang seed du lieu TOEIC thuc te (3 de rieng biet + tai khoan demo)...');
-
-  // 1. Dọn bảng thi (giữ users/vocab; user demo bên dưới được tạo lại sạch).
-  await prisma.attemptAnswer.deleteMany({});
-  await prisma.testAttempt.deleteMany({});
-  await prisma.testQuestion.deleteMany({});
-  await prisma.question.deleteMany({});
-  await prisma.questionGroup.deleteMany({});
-  await prisma.test.deleteMany({});
-
-  // 2. Tài khoản demo (idempotent: xóa trước theo email).
-  const demoEmails = ['admin@toeic.local', 'an@toeic.local', 'binh@toeic.local', 'chi@toeic.local'];
-  await prisma.user.deleteMany({ where: { email: { in: demoEmails } } });
-  const [admin, an, binh, chi] = await Promise.all([
-    prisma.user.create({
-      data: { email: 'admin@toeic.local', password: await bcrypt.hash('Admin123!', 10), fullName: 'Quản trị viên', role: 'ADMIN', targetScore: 990 },
-    }),
-    prisma.user.create({
-      data: { email: 'an@toeic.local', password: await bcrypt.hash('Student123!', 10), fullName: 'Nguyễn Văn An', role: 'STUDENT', targetScore: 800 },
-    }),
-    prisma.user.create({
-      data: { email: 'binh@toeic.local', password: await bcrypt.hash('Student123!', 10), fullName: 'Trần Thị Bình', role: 'STUDENT', targetScore: 850 },
-    }),
-    prisma.user.create({
-      data: { email: 'chi@toeic.local', password: await bcrypt.hash('Student123!', 10), fullName: 'Lê Thị Chi', role: 'STUDENT', targetScore: 600 },
-    }),
+  const [adminHash, studentHash] = await Promise.all([
+    bcrypt.hash('Admin123!', 10),
+    bcrypt.hash('Student123!', 10),
   ]);
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(193059254)`;
+    await seedDemo(tx, adminHash, studentHash);
+  }, { timeout: 60_000 });
+}
+
+async function seedDemo(tx: Prisma.TransactionClient, adminHash: string, studentHash: string) {
+  await tx.user.createMany({
+    data: [
+      { id: 'toeic-demo-admin', email: 'admin@toeic.local', password: adminHash, fullName: 'Quản trị viên', role: 'ADMIN', targetScore: 990 },
+      { id: 'toeic-demo-an', email: 'an@toeic.local', password: studentHash, fullName: 'Nguyễn Văn An', targetScore: 800 },
+      { id: 'toeic-demo-binh', email: 'binh@toeic.local', password: studentHash, fullName: 'Trần Thị Bình', targetScore: 850 },
+      { id: 'toeic-demo-chi', email: 'chi@toeic.local', password: studentHash, fullName: 'Lê Thị Chi', targetScore: 600 },
+    ],
+    skipDuplicates: true,
+  });
 
   // 3. Ba đề thi, mỗi đề sở hữu riêng bộ câu hỏi (không dùng chung).
-  const test1 = await createTestWithContent(
+  const test1 = await createTestWithContent(tx, 'toeic-demo-test-1',
     { title: 'TOEIC Sprint 30 — Luyện đề ngắn', description: 'Đề ngắn 30 phút, phủ Part 2/3/5/6/7. Phù hợp luyện hằng ngày giữ streak.', duration: 30 },
     TEST1_SOLO, TEST1_GROUPS,
   );
-  const test2 = await createTestWithContent(
+  const test2 = await createTestWithContent(tx, 'toeic-demo-test-2',
     { title: 'TOEIC Listening Focus 45', description: 'Luyện Nghe Part 2/3/4, mỗi đoạn hội thoại kèm transcript để đối chiếu.', duration: 45 },
     TEST2_SOLO, TEST2_GROUPS,
   );
-  const test3 = await createTestWithContent(
+  const test3 = await createTestWithContent(tx, 'toeic-demo-test-3',
     { title: 'TOEIC Reading Focus 60', description: 'Luyện Đọc Part 5/6/7 với giải thích ngữ pháp chi tiết từng câu.', duration: 60 },
     TEST3_SOLO, TEST3_GROUPS,
   );
   const tests = [test1, test2, test3];
-  void admin;
 
   // 4. Lịch sử thi demo rải 7 ngày qua để dashboard/leaderboard/analytics có dữ liệu thật.
   const rand = mulberry32(20260907);
@@ -536,18 +534,22 @@ async function main() {
   const todayNoon = new Date();
   todayNoon.setHours(12, 0, 0, 0);
   const plans: { userId: string; testIdx: number; daysAgo: number; accuracy: number }[] = [
-    { userId: an.id, testIdx: 0, daysAgo: 6, accuracy: 0.55 },
-    { userId: an.id, testIdx: 1, daysAgo: 4, accuracy: 0.62 },
-    { userId: an.id, testIdx: 2, daysAgo: 2, accuracy: 0.68 },
-    { userId: an.id, testIdx: 0, daysAgo: 0, accuracy: 0.74 },
-    { userId: binh.id, testIdx: 0, daysAgo: 5, accuracy: 0.8 },
-    { userId: binh.id, testIdx: 2, daysAgo: 1, accuracy: 0.85 },
-    { userId: chi.id, testIdx: 1, daysAgo: 3, accuracy: 0.5 },
+    { userId: 'toeic-demo-an', testIdx: 0, daysAgo: 6, accuracy: 0.55 },
+    { userId: 'toeic-demo-an', testIdx: 1, daysAgo: 4, accuracy: 0.62 },
+    { userId: 'toeic-demo-an', testIdx: 2, daysAgo: 2, accuracy: 0.68 },
+    { userId: 'toeic-demo-an', testIdx: 0, daysAgo: 0, accuracy: 0.74 },
+    { userId: 'toeic-demo-binh', testIdx: 0, daysAgo: 5, accuracy: 0.8 },
+    { userId: 'toeic-demo-binh', testIdx: 2, daysAgo: 1, accuracy: 0.85 },
+    { userId: 'toeic-demo-chi', testIdx: 1, daysAgo: 3, accuracy: 0.5 },
   ];
 
-  for (const plan of plans) {
+  for (const [index, plan] of plans.entries()) {
+    const id = `toeic-demo-attempt-${index + 1}`;
+    const owner = await tx.user.findUnique({ where: { id: plan.userId } });
+    const exists = await tx.testAttempt.findUnique({ where: { id } });
+    if (!owner || exists) continue;
     const test = tests[plan.testIdx];
-    const links = await prisma.testQuestion.findMany({
+    const links = await tx.testQuestion.findMany({
       where: { testId: test.id },
       include: { question: true },
       orderBy: { orderIndex: 'asc' },
@@ -585,21 +587,21 @@ async function main() {
     const { listeningScore, readingScore, totalScore } = calculateSectionScores(
       listeningCorrect, listeningTotal, readingCorrect, readingTotal,
     );
-    const attempt = await prisma.testAttempt.create({
+    const attempt = await tx.testAttempt.create({
       data: {
-        userId: plan.userId, testId: test.id, status: 'SUBMITTED', timeRemaining: 0,
+        id, userId: plan.userId, testId: test.id, status: 'SUBMITTED', timeRemaining: 0,
         deadlineAt: new Date(startedAt.getTime() + test.duration * 60 * 1000),
         cheatWarningCount: rand() < 0.2 ? 1 : 0,
         listeningScore, readingScore, totalScore, skillAnalytics: partStats,
         startedAt, submittedAt,
       },
     });
-    await prisma.attemptAnswer.createMany({
+    await tx.attemptAnswer.createMany({
       data: answerRows.map((row) => ({ ...row, attemptId: attempt.id })),
     });
   }
 
-  const questionCount = await prisma.question.count();
+  const questionCount = await tx.question.count();
   console.log(`Seed xong: 4 tai khoan demo (admin@toeic.local / an,binh,chi@toeic.local, mat khau trong code), 3 de thi, ${questionCount} cau hoi rieng biet, ${plans.length} luot thi lich su.`);
 
   // 5. Kho từ vựng chung theo chủ đề (idempotent theo tiêu đề).
@@ -653,14 +655,11 @@ async function main() {
       ],
     },
   ];
-  await prisma.vocabTopic.deleteMany({ where: { title: { in: topicSeeds.map((t) => t.title) } } });
   for (const t of topicSeeds) {
-    await prisma.vocabTopic.create({
-      data: {
-        title: t.title,
-        description: t.description,
-        words: { create: t.words },
-      },
+    await tx.vocabTopic.upsert({
+      where: { title: t.title },
+      update: {},
+      create: { title: t.title, description: t.description, words: { create: t.words } },
     });
   }
   console.log(`Seed xong kho tu vung: ${topicSeeds.length} chu de, ${topicSeeds.reduce((n, t) => n + t.words.length, 0)} tu.`);
@@ -673,16 +672,16 @@ async function main() {
   ];
   let linkCount = 0;
   for (const spec of linkSpecs) {
-    const topicRef = await prisma.vocabTopic.findFirst({ where: { title: spec.topicTitle }, select: { id: true } });
+    const topicRef = await tx.vocabTopic.findFirst({ where: { title: spec.topicTitle }, select: { id: true } });
     if (!topicRef) continue;
     const [questions, topic] = await Promise.all([
-      prisma.question.findMany({ where: { partNumber: spec.part }, select: { id: true }, take: spec.takeQuestions }),
-      prisma.vocabTopic.findUnique({ where: { id: topicRef.id }, include: { words: { select: { id: true }, take: spec.takeWords } } }),
+      tx.question.findMany({ where: { partNumber: spec.part, tests: { some: { testId: { in: tests.map((test) => test.id) } } } }, select: { id: true }, take: spec.takeQuestions }),
+      tx.vocabTopic.findUnique({ where: { id: topicRef.id }, include: { words: { select: { id: true }, take: spec.takeWords } } }),
     ]);
     if (!topic) continue;
     const rows = questions.flatMap((q) => topic.words.map((w) => ({ questionId: q.id, wordId: w.id })));
     if (rows.length) {
-      const created = await prisma.questionWord.createMany({ data: rows, skipDuplicates: true });
+      const created = await tx.questionWord.createMany({ data: rows, skipDuplicates: true });
       linkCount += created.count;
     }
   }

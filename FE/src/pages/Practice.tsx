@@ -1,9 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { fetchApi } from '../lib/api';
+import { resolveMediaUrl } from '../lib/api';
 import TagFilter from '../components/TagFilter';
 import { logPracticeSession } from '../lib/practice-session';
-import { usePracticeGrades } from '../lib/practice-grade';
+import { fetchPracticeSet, receiptsFor, usePracticeGrades } from '../lib/practice-grade';
 import { fetchSmartPreset } from '../lib/smart-preset';
 import { letterOf, parseOptionsList as parseOptions, stripPrefix } from '../lib/options';
 import { PART_NAMES, isListeningPart as isListening } from '../lib/parts';
@@ -101,6 +101,7 @@ export default function Practice() {
       logPracticeSession({
         kind: 'PRACTICE',
         partNumber: part,
+        receipts: receiptsFor(picks),
         total: questions.length,
         correct: countCorrect(questions, picks),
         seconds: elapsed,
@@ -122,7 +123,7 @@ export default function Practice() {
       const params = new URLSearchParams({ part: String(part), limit: String(limit) });
       if (difficulty) params.set('difficulty', difficulty);
       if (tags.length) params.set('tags', tags.join(','));
-      const res = await fetchApi(`/tests/practice?${params.toString()}`);
+      const res = await fetchPracticeSet(`/tests/practice?${params.toString()}`);
       const list: PracticeQuestion[] = res.data?.questions || [];
       if (!list.length) throw new Error('Kho chưa có câu hỏi phù hợp.');
       setQuestions(list);
@@ -298,10 +299,10 @@ export default function Practice() {
             <FileText className="w-4 h-4" /> Đoạn chung cho mấy câu này
           </h4>
           {current.group?.audioUrl && (
-            <audio controls controlsList="nodownload" src={current.group.audioUrl} className="w-full h-12 mb-3" />
+            <audio controls controlsList="nodownload" src={resolveMediaUrl(current.group.audioUrl)} className="w-full h-12 mb-3" />
           )}
           {current.group?.imageUrl && (
-            <img src={current.group.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200 mb-3" />
+            <img src={resolveMediaUrl(current.group.imageUrl)} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200 mb-3" />
           )}
           {current.group?.passageText && (
             <div className="whitespace-pre-wrap font-reading text-slate-700 bg-slate-50 p-4 rounded-inner border border-slate-100 leading-relaxed">

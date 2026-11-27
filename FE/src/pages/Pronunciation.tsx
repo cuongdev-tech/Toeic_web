@@ -1,3 +1,4 @@
+import VoicePicker from '../components/VoicePicker';
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
@@ -385,7 +386,9 @@ export default function Pronunciation() {
             </button>
             {recordError && <p className="text-xs text-danger-600 mt-2">{recordError}</p>}
             {clipUrl && clipFor === w.id ? (
-              <audio controls src={clipUrl} className="w-full h-10 mt-3" />
+              <div className="space-y-2"><p className="text-sm">So sánh bản ghi và giọng mẫu</p><VoicePicker />
+                <button type="button" className="btn-secondary" onClick={() => speak(w.word)}>Nghe mẫu</button>
+                <audio controls src={clipUrl} className="w-full h-10 mt-3" /></div>
             ) : (
               <p className="text-xs text-slate-400 mt-3">Chưa có bản ghi cho từ này.</p>
             )}

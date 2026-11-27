@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { fetchApi } from './api';
+import { fetchApi, getStoredUserRaw } from './api';
 
 /**
  * Chấm luyện tập phía server (POST /tests/practice/grade).
@@ -13,44 +13,77 @@ export interface PracticeGrade {
   explanation: string | null;
   /** Đáp án đã nộp để ra kết quả này (đối chiếu khi đếm điểm). */
   picked: string;
+  receipt?: string;
 }
 
-// Cache theo câu + đáp án đã nộp: cùng câu trả lời lại y hệt thì khỏi gọi server.
-const cache = new Map<string, { isCorrect: boolean; correctAnswer: string; explanation: string | null }>();
-// Single-flight: cùng câu+đáp án đang chấm thì các caller chờ chung 1 request.
-const inflight = new Map<string, Promise<{ isCorrect: boolean; correctAnswer: string; explanation: string | null }>>();
+const practiceTickets = new Map<string, string>();
+const practiceReceipts = new Map<string, { option: string; receipt: string }>();
+let account = '';
+
+function getPracticeTickets() {
+  let current = '';
+  try { current = JSON.parse(getStoredUserRaw() || 'null')?.id ?? ''; } catch { /* Invalid cached profile. */ }
+  if (current !== account) {
+    practiceTickets.clear();
+    practiceReceipts.clear();
+    account = current;
+  }
+  return practiceTickets;
+}
+
+export async function fetchPracticeSet(endpoint: string) {
+  const tickets = getPracticeTickets();
+  const owner = account;
+  const response = await fetchApi(endpoint);
+  if (owner !== account || typeof response.data?.practiceTicket !== 'string') return response;
+  for (const { id } of response.data.questions ?? []) tickets.set(id, response.data.practiceTicket);
+  while (tickets.size > 1000) tickets.delete(tickets.keys().next().value!);
+  return response;
+}
+
+export function practiceTicketFor(id: string): string | undefined {
+  return getPracticeTickets().get(id);
+}
+
+export function restorePracticeTickets(bundles: { questionIds: string[]; token: string }[]) {
+  const tickets = getPracticeTickets();
+  for (const { questionIds, token } of bundles) {
+    for (const id of questionIds) tickets.set(id, token);
+  }
+}
+
+export function receiptsFor(picks: Record<string, string>): string[] {
+  getPracticeTickets();
+  return Object.entries(picks).flatMap(([id, option]) => {
+    const result = practiceReceipts.get(id);
+    return result?.option === option ? [result.receipt] : [];
+  });
+}
 
 export async function gradePracticeAnswer(
   questionId: string,
   selectedOption: string,
-): Promise<{ isCorrect: boolean; correctAnswer: string; explanation: string | null }> {
-  const key = `${questionId}:${selectedOption}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
-  const ongoing = inflight.get(key);
-  if (ongoing) return ongoing;
-  const task = (async () => {
-    try {
-      const res = await fetchApi('/tests/practice/grade', {
-        method: 'POST',
-        body: JSON.stringify({ answers: [{ questionId, selectedOption }] }),
-      });
-      const r = res.data?.results?.[0] ?? res.results?.[0];
-      if (!r || typeof r.correctAnswer !== 'string') throw new Error('Không chấm được câu này.');
-      const out = { isCorrect: !!r.isCorrect, correctAnswer: r.correctAnswer, explanation: r.explanation ?? null };
-      cache.set(key, out);
-      return out;
-    } finally {
-      inflight.delete(key);
-    }
-  })();
-  inflight.set(key, task);
-  return task;
+): Promise<Omit<PracticeGrade, 'picked'>> {
+  const practiceTicket = getPracticeTickets().get(questionId);
+  const owner = account;
+  const res = await fetchApi('/tests/practice/grade', {
+    method: 'POST',
+    body: JSON.stringify({ practiceTicket, answers: [{ questionId, selectedOption }] }),
+  });
+  const result = res.data?.results?.[0];
+  if (!result || typeof result.correctAnswer !== 'string') throw new Error('Không chấm được câu này.');
+  if (owner === account && typeof result.receipt === 'string') {
+    practiceReceipts.set(questionId, { option: selectedOption, receipt: result.receipt });
+    while (practiceReceipts.size > 1000) practiceReceipts.delete(practiceReceipts.keys().next().value!);
+  }
+  return { isCorrect: !!result.isCorrect, correctAnswer: result.correctAnswer, explanation: result.explanation ?? null,
+    receipt: typeof result.receipt === 'string' ? result.receipt : undefined };
 }
 
 /** State chấm cho 1 buổi luyện: grades theo questionId + cờ đang chấm + lỗi từng câu. */
 export function usePracticeGrades() {
   const [grades, setGrades] = useState<Record<string, PracticeGrade>>({});
+  const gradesRef = useRef<Record<string, PracticeGrade>>({});
   const [gradingIds, setGradingIds] = useState<Record<string, boolean>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const pendingRef = useRef(0);
@@ -70,15 +103,16 @@ export function usePracticeGrades() {
     try {
       const g = await gradePracticeAnswer(questionId, letter);
       if (genRef.current !== gen) return;
-      setGrades((p) => ({ ...p, [questionId]: { ...g, picked: letter } }));
+      gradesRef.current = { ...gradesRef.current, [questionId]: { ...g, picked: letter } };
+      setGrades(gradesRef.current);
     } catch (e: any) {
       if (genRef.current !== gen) return;
       setErrors((p) => ({ ...p, [questionId]: e?.message || 'Không chấm được, bấm thử lại.' }));
       throw e;
     } finally {
       // Kẹp >= 0: reset() giữa chuyến bay đã đưa về 0, request cũ về trễ không được kéo âm.
-      pendingRef.current = Math.max(0, pendingRef.current - 1);
       if (genRef.current !== gen) return;
+      pendingRef.current = Math.max(0, pendingRef.current - 1);
       setGradingIds((p) => {
         const next = { ...p };
         delete next[questionId];
@@ -95,12 +129,13 @@ export function usePracticeGrades() {
     }
   }, []);
 
-  const reset = useCallback(() => {
+  const reset = useCallback((initial: Record<string, PracticeGrade> = {}) => {
     // Đổi bộ mới giữa lúc request cũ đang bay: tăng thế hệ để response cũ về trễ
     // thì bỏ (không ghi đè run mới), reset chờ + xóa grades cũ.
     genRef.current += 1;
     pendingRef.current = 0;
-    setGrades({});
+    gradesRef.current = initial;
+    setGrades(initial);
     setGradingIds({});
     setErrors({});
   }, []);
@@ -109,11 +144,11 @@ export function usePracticeGrades() {
   const countCorrect = useCallback(
     (questions: Array<{ id: string }>, picks: Record<string, string>): number =>
       questions.filter((q) => {
-        const g = grades[q.id];
+        const g = gradesRef.current[q.id];
         return !!g && g.isCorrect && g.picked === picks[q.id];
       }).length,
-    [grades],
+    [],
   );
 
-  return { grades, gradingIds, errors, grade, reset, countCorrect, waitForSettled };
+  return { grades, gradesRef, gradingIds, errors, grade, reset, countCorrect, waitForSettled };
 }

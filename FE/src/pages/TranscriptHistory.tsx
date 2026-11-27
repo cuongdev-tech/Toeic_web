@@ -451,7 +451,8 @@ export default function TranscriptHistory() {
                       </div>
                     </div>
                     <button
-                      onClick={() => navigate(item.status === 'IN_PROGRESS' ? `/tests/${item.testId}/room` : `/tests/review/${item.id}`)}
+                      onClick={() => navigate(item.status === 'IN_PROGRESS'
+                        ? `/tests/${item.testId}/room?section=${item.section ?? 'FULL'}` : `/tests/review/${item.id}`)}
                       className="btn-primary"
                     >
                       {item.status === 'IN_PROGRESS' ? 'Tiếp tục' : 'Xem chi tiết'} <ArrowRight className="w-4 h-4" />

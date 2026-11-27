@@ -1,0 +1,926 @@
+{
+  "photo-1-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.414,
+      "text": "A. A customer is trying on a coat."
+    },
+    {
+      "startTime": 4.214,
+      "endTime": 7.198,
+      "text": "B. People are climbing into a boat."
+    },
+    {
+      "startTime": 7.998,
+      "endTime": 11.992,
+      "text": "C. A worker is moving supplies with a pallet jack."
+    },
+    {
+      "startTime": 12.792,
+      "endTime": 16.311,
+      "text": "D. An empty cart is parked at a bus stop."
+    }
+  ],
+  "photo-1-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.059,
+      "text": "A. Someone is washing a window."
+    },
+    {
+      "startTime": 3.859,
+      "endTime": 7.298,
+      "text": "B. A lamp is hanging over a dining table."
+    },
+    {
+      "startTime": 8.098,
+      "endTime": 11.157,
+      "text": "C. People are climbing into a boat."
+    },
+    {
+      "startTime": 11.957,
+      "endTime": 14.991,
+      "text": "D. Some goods are stacked on a pallet."
+    }
+  ],
+  "photo-1-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 2.831,
+      "text": "A. Someone is washing a window."
+    },
+    {
+      "startTime": 3.631,
+      "endTime": 7.541,
+      "text": "B. A worker is standing beside stacked supplies."
+    },
+    {
+      "startTime": 8.341,
+      "endTime": 11.789,
+      "text": "C. An empty cart is parked at a bus stop."
+    },
+    {
+      "startTime": 12.589,
+      "endTime": 15.55,
+      "text": "D. A customer is trying on a coat."
+    }
+  ],
+  "photo-4-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.624,
+      "text": "A. A shelf is being stocked with dishes."
+    },
+    {
+      "startTime": 4.424,
+      "endTime": 8.273,
+      "text": "B. A group is posing for a photograph on a lawn."
+    },
+    {
+      "startTime": 9.073,
+      "endTime": 12.927,
+      "text": "C. People are holding umbrellas at a station."
+    },
+    {
+      "startTime": 13.727,
+      "endTime": 16.751,
+      "text": "D. Everyone is sitting on a train."
+    }
+  ],
+  "photo-4-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.259,
+      "text": "A. A driver is parking a truck."
+    },
+    {
+      "startTime": 4.059,
+      "endTime": 7.168,
+      "text": "B. A customer is paying at a counter."
+    },
+    {
+      "startTime": 7.968,
+      "endTime": 11.407,
+      "text": "C. A shelf is being stocked with dishes."
+    },
+    {
+      "startTime": 12.207,
+      "endTime": 15.746,
+      "text": "D. Several people are wearing yellow shirts."
+    }
+  ],
+  "photo-4-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.038,
+      "text": "A. A driver is parking a truck."
+    },
+    {
+      "startTime": 3.838,
+      "endTime": 7.23,
+      "text": "B. People are holding umbrellas at a station."
+    },
+    {
+      "startTime": 8.03,
+      "endTime": 11.221,
+      "text": "C. Some people are kneeling in the front row."
+    },
+    {
+      "startTime": 12.021,
+      "endTime": 14.868,
+      "text": "D. Everyone is sitting on a train."
+    }
+  ],
+  "photo-9-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.184,
+      "text": "A. A woman is setting a cardboard box on a table."
+    },
+    {
+      "startTime": 4.984,
+      "endTime": 8.228,
+      "text": "B. A box is being loaded onto a boat."
+    },
+    {
+      "startTime": 9.028,
+      "endTime": 12.587,
+      "text": "C. Someone is hanging a picture on a wall."
+    },
+    {
+      "startTime": 13.387,
+      "endTime": 16.046,
+      "text": "D. A man is mopping the floor."
+    }
+  ],
+  "photo-9-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.514,
+      "text": "A. A ladder is leaning against a window."
+    },
+    {
+      "startTime": 4.314,
+      "endTime": 7.563,
+      "text": "B. A box is being loaded onto a boat."
+    },
+    {
+      "startTime": 8.363,
+      "endTime": 12.417,
+      "text": "C. A woman is pulling a suitcase across a street."
+    },
+    {
+      "startTime": 13.217,
+      "endTime": 17.121,
+      "text": "D. A cardboard box is being handled by a worker."
+    }
+  ],
+  "photo-9-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.364,
+      "text": "A. Some shelves are visible near the worker."
+    },
+    {
+      "startTime": 4.164,
+      "endTime": 7.871,
+      "text": "B. A woman is pulling a suitcase across a street."
+    },
+    {
+      "startTime": 8.671,
+      "endTime": 11.822,
+      "text": "C. Someone is hanging a picture on a wall."
+    },
+    {
+      "startTime": 12.622,
+      "endTime": 15.228,
+      "text": "D. A man is mopping the floor."
+    }
+  ],
+  "photo-10-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.024,
+      "text": "A. A worker is using a roller to paint a wall."
+    },
+    {
+      "startTime": 4.824,
+      "endTime": 7.713,
+      "text": "B. A person is washing a window."
+    },
+    {
+      "startTime": 8.513,
+      "endTime": 12.232,
+      "text": "C. A person is sorting files into drawers."
+    },
+    {
+      "startTime": 13.032,
+      "endTime": 15.946,
+      "text": "D. A worker is changing a tire."
+    }
+  ],
+  "photo-10-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.229,
+      "text": "A. A gardener is trimming a hedge."
+    },
+    {
+      "startTime": 4.029,
+      "endTime": 7.198,
+      "text": "B. A worker is kneeling beside a wall."
+    },
+    {
+      "startTime": 7.998,
+      "endTime": 11.087,
+      "text": "C. A worker is changing a tire."
+    },
+    {
+      "startTime": 11.887,
+      "endTime": 14.786,
+      "text": "D. Two workers are moving a desk."
+    }
+  ],
+  "photo-10-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.171,
+      "text": "A. Two workers are moving a desk."
+    },
+    {
+      "startTime": 3.971,
+      "endTime": 7.101,
+      "text": "B. A paint tray has been set on the floor."
+    },
+    {
+      "startTime": 7.901,
+      "endTime": 10.668,
+      "text": "C. A person is washing a window."
+    },
+    {
+      "startTime": 11.468,
+      "endTime": 15.009,
+      "text": "D. A person is sorting files into drawers."
+    }
+  ],
+  "talk-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 22.048,
+      "text": "Good morning, museum visitors. The main entrance is temporarily closed while a new display case is being installed. Please use the door on Pine Street. Once inside, show your ticket at the information desk. If you have a timed reservation before eleven, staff will allow you to enter up to fifteen minutes late today."
+    },
+    {
+      "startTime": 22.848,
+      "endTime": 25.444,
+      "text": "Why is the main entrance closed?"
+    },
+    {
+      "startTime": 26.244,
+      "endTime": 28.446,
+      "text": "Where should visitors enter?"
+    },
+    {
+      "startTime": 29.246,
+      "endTime": 32.892,
+      "text": "What should visitors show at the information desk?"
+    }
+  ],
+  "talk-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 25.271,
+      "text": "Hello, this is Noura from Bethel Printing. Your brochure order is ready a day earlier than planned. We are holding the boxes at the loading counter. Please tell staff the order code C seventy-two, and bring a vehicle that can fit three large boxes. If collection before six is difficult, call me and I can arrange a morning pickup tomorrow."
+    },
+    {
+      "startTime": 26.071,
+      "endTime": 28.535,
+      "text": "Why is the speaker calling?"
+    },
+    {
+      "startTime": 29.335,
+      "endTime": 31.939,
+      "text": "Where are the boxes being held?"
+    },
+    {
+      "startTime": 32.739,
+      "endTime": 36.333,
+      "text": "How many boxes must the customer transport?"
+    }
+  ],
+  "talk-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 27.31,
+      "text": "This is a reminder for Friday’s map-making workshop. The library will supply drawing paper, pencils, and rulers. Please bring a small photograph of your street if you have one. The workshop begins at ten in Room Seven. We expect to finish by noon. Participants who need a quiet workspace afterwards may use the reading room without a reservation."
+    },
+    {
+      "startTime": 28.11,
+      "endTime": 31.257,
+      "text": "What are participants encouraged to bring?"
+    },
+    {
+      "startTime": 32.057,
+      "endTime": 34.416,
+      "text": "What will start at ten?"
+    },
+    {
+      "startTime": 35.216,
+      "endTime": 38.575,
+      "text": "What can participants use afterwards?"
+    }
+  ],
+  "talk-4": [
+    {
+      "startTime": 0.35,
+      "endTime": 22.198,
+      "text": "Welcome to the first morning of orientation at Green Court Supplies. We will start by looking at the order system. At eleven, we will walk to the warehouse to see how packages are prepared. Please leave any large bags in the lockers beside the stairs. After the tour, meet at the café, where the afternoon schedule will be handed out."
+    },
+    {
+      "startTime": 22.998,
+      "endTime": 25.536,
+      "text": "What will the group do first?"
+    },
+    {
+      "startTime": 26.336,
+      "endTime": 29.051,
+      "text": "Where should large bags be left?"
+    },
+    {
+      "startTime": 29.851,
+      "endTime": 32.666,
+      "text": "What will be given out after the tour?"
+    }
+  ],
+  "talk-5": [
+    {
+      "startTime": 0.35,
+      "endTime": 25.171,
+      "text": "Passengers traveling to Birch Island, the sixteen twenty crossing will leave from Pier Three today. The usual pier is occupied by a maintenance boat. Please allow extra time to walk to the new boarding area. Bicycles must be checked in at the small booth beside Pier Three. All tickets remain valid. Refreshments are available on board."
+    },
+    {
+      "startTime": 25.971,
+      "endTime": 28.44,
+      "text": "Where will passengers board?"
+    },
+    {
+      "startTime": 29.24,
+      "endTime": 32.254,
+      "text": "Why is the usual pier unavailable?"
+    },
+    {
+      "startTime": 33.054,
+      "endTime": 36.378,
+      "text": "What must passengers do with bicycles?"
+    }
+  ],
+  "talk-6": [
+    {
+      "startTime": 0.35,
+      "endTime": 24.7,
+      "text": "This is Martin from Linden Heating. Our technician inspected your heater yesterday and found the fan needs replacing. We have the right part in stock, so the technician can return on Wednesday afternoon. The visit is covered by your service plan. Please give us a call by Tuesday evening if someone will not be at home to open the side gate."
+    },
+    {
+      "startTime": 25.5,
+      "endTime": 28.004,
+      "text": "What needs to be replaced?"
+    },
+    {
+      "startTime": 28.804,
+      "endTime": 31.478,
+      "text": "When can the technician return?"
+    },
+    {
+      "startTime": 32.278,
+      "endTime": 34.822,
+      "text": "What is said about the charge?"
+    }
+  ],
+  "talk-7": [
+    {
+      "startTime": 0.35,
+      "endTime": 21.789,
+      "text": "A quick update for vendors at this Sunday’s craft market. The weather looks dry, so the outdoor stalls will be open as planned. Your stall numbers are unchanged, but the loading entrance has moved to Willow Lane. Please finish unloading by eight thirty. Drivers should then move their vehicles to the gravel parking lot behind the hall."
+    },
+    {
+      "startTime": 22.589,
+      "endTime": 24.96,
+      "text": "Who is the announcement for?"
+    },
+    {
+      "startTime": 25.76,
+      "endTime": 27.792,
+      "text": "What has changed?"
+    },
+    {
+      "startTime": 28.592,
+      "endTime": 31.515,
+      "text": "What is the deadline to finish unloading?"
+    }
+  ],
+  "talk-8": [
+    {
+      "startTime": 0.35,
+      "endTime": 22.171,
+      "text": "Before we open the shop, I have an update about returns. Beginning today, receipts can be read directly from a customer’s phone. If the screen is damaged and the code cannot be scanned, ask for the order number and enter it at the till. Any return over fifty dollars still needs the supervisor’s approval."
+    },
+    {
+      "startTime": 22.971,
+      "endTime": 25.94,
+      "text": "What change is taking effect today?"
+    },
+    {
+      "startTime": 26.74,
+      "endTime": 30.784,
+      "text": "What should staff ask for if a code cannot be scanned?"
+    },
+    {
+      "startTime": 31.584,
+      "endTime": 34.968,
+      "text": "Who approves returns over fifty dollars?"
+    }
+  ],
+  "talk-9": [
+    {
+      "startTime": 0.35,
+      "endTime": 26.065,
+      "text": "Good afternoon, this is a message for employees attending Tuesday’s safety training. The practical exercise takes place outside, so wear shoes with closed toes. The office will provide gloves and safety glasses. Anyone arriving more than ten minutes late should wait by the reception desk, where a member of staff will bring you to the group during the first break."
+    },
+    {
+      "startTime": 26.865,
+      "endTime": 29.664,
+      "text": "What are employees asked to wear?"
+    },
+    {
+      "startTime": 30.464,
+      "endTime": 34.158,
+      "text": "Where will the practical exercise take place?"
+    },
+    {
+      "startTime": 34.958,
+      "endTime": 37.557,
+      "text": "What should late employees do?"
+    }
+  ],
+  "talk-10": [
+    {
+      "startTime": 0.35,
+      "endTime": 23.087,
+      "text": "Guests using the business center, please save your work before three this afternoon. Our technician will be installing a software update and the computers will restart. The printer beside the front desk will remain available. If you need to use a computer between three and four, ask reception about the spare laptop, which can be borrowed for up to thirty minutes."
+    },
+    {
+      "startTime": 23.887,
+      "endTime": 26.545,
+      "text": "Why will the computers restart?"
+    },
+    {
+      "startTime": 27.345,
+      "endTime": 30.171,
+      "text": "What equipment will remain available?"
+    },
+    {
+      "startTime": 30.971,
+      "endTime": 34.398,
+      "text": "How long may a guest borrow the spare laptop?"
+    }
+  ],
+  "mock-02-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.509,
+      "text": "A. An airplane is parked beside a terminal."
+    },
+    {
+      "startTime": 4.309,
+      "endTime": 7.309,
+      "text": "B. A cyclist is crossing a street."
+    },
+    {
+      "startTime": 8.109,
+      "endTime": 11.092,
+      "text": "C. Some goods are stacked on a pallet."
+    },
+    {
+      "startTime": 11.892,
+      "endTime": 14.853,
+      "text": "D. A customer is trying on a coat."
+    }
+  ],
+  "mock-02-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.034,
+      "text": "A. A man is mopping the floor."
+    },
+    {
+      "startTime": 3.834,
+      "endTime": 7.643,
+      "text": "B. A stack of plates is on a restaurant counter."
+    },
+    {
+      "startTime": 8.443,
+      "endTime": 11.782,
+      "text": "C. Some shelves are visible near the worker."
+    },
+    {
+      "startTime": 12.582,
+      "endTime": 15.911,
+      "text": "D. Someone is opening a large umbrella."
+    }
+  ],
+  "mock-03-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.77,
+      "text": "A. A stack of plates is on a restaurant counter."
+    },
+    {
+      "startTime": 4.57,
+      "endTime": 7.672,
+      "text": "B. Someone is opening a large umbrella."
+    },
+    {
+      "startTime": 8.472,
+      "endTime": 11.664,
+      "text": "C. Some people are kneeling in the front row."
+    },
+    {
+      "startTime": 12.464,
+      "endTime": 15.757,
+      "text": "D. A shelf is being stocked with dishes."
+    }
+  ],
+  "mock-03-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.684,
+      "text": "A. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 4.484,
+      "endTime": 7.393,
+      "text": "B. A worker is changing a tire."
+    },
+    {
+      "startTime": 8.193,
+      "endTime": 11.992,
+      "text": "C. A worker is using a roller to paint a wall."
+    },
+    {
+      "startTime": 12.792,
+      "endTime": 15.916,
+      "text": "D. A cyclist is crossing a street."
+    }
+  ],
+  "mock-04-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.43,
+      "text": "A. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 4.23,
+      "endTime": 7.936,
+      "text": "B. A woman is pulling a suitcase across a street."
+    },
+    {
+      "startTime": 8.736,
+      "endTime": 11.781,
+      "text": "C. A cyclist is crossing a street."
+    },
+    {
+      "startTime": 12.581,
+      "endTime": 16.37,
+      "text": "D. A woman is setting a cardboard box on a table."
+    }
+  ],
+  "mock-04-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.059,
+      "text": "A. Someone is washing a window."
+    },
+    {
+      "startTime": 3.859,
+      "endTime": 7.188,
+      "text": "B. Someone is opening a large umbrella."
+    },
+    {
+      "startTime": 7.988,
+      "endTime": 11.142,
+      "text": "C. Some goods are stacked on a pallet."
+    },
+    {
+      "startTime": 11.942,
+      "endTime": 15.421,
+      "text": "D. An airplane is parked beside a terminal."
+    }
+  ],
+  "mock-05-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 2.953,
+      "text": "A. A person is washing a window."
+    },
+    {
+      "startTime": 3.753,
+      "endTime": 6.734,
+      "text": "B. A worker is kneeling beside a wall."
+    },
+    {
+      "startTime": 7.534,
+      "endTime": 10.68,
+      "text": "C. Someone is opening a large umbrella."
+    },
+    {
+      "startTime": 11.48,
+      "endTime": 14.777,
+      "text": "D. An airplane is parked beside a terminal."
+    }
+  ],
+  "mock-05-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.084,
+      "text": "A. People are holding umbrellas at a station."
+    },
+    {
+      "startTime": 4.884,
+      "endTime": 8.263,
+      "text": "B. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 9.063,
+      "endTime": 12.457,
+      "text": "C. Some people are kneeling in the front row."
+    },
+    {
+      "startTime": 13.257,
+      "endTime": 17.016,
+      "text": "D. A stack of plates is on a restaurant counter."
+    }
+  ],
+  "mock-06-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.778,
+      "text": "A. A stack of plates is on a restaurant counter."
+    },
+    {
+      "startTime": 4.578,
+      "endTime": 7.826,
+      "text": "B. A lamp is hanging over a dining table."
+    },
+    {
+      "startTime": 8.626,
+      "endTime": 11.876,
+      "text": "C. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 12.676,
+      "endTime": 16.596,
+      "text": "D. A worker is standing beside stacked supplies."
+    }
+  ],
+  "mock-06-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.394,
+      "text": "A. A cyclist is crossing a street."
+    },
+    {
+      "startTime": 4.194,
+      "endTime": 8.103,
+      "text": "B. A woman is setting a cardboard box on a table."
+    },
+    {
+      "startTime": 8.903,
+      "endTime": 12.257,
+      "text": "C. A ladder is leaning against a window."
+    },
+    {
+      "startTime": 13.057,
+      "endTime": 16.536,
+      "text": "D. An airplane is parked beside a terminal."
+    }
+  ],
+  "mock-07-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.227,
+      "text": "A. A cyclist is crossing a street."
+    },
+    {
+      "startTime": 4.027,
+      "endTime": 6.863,
+      "text": "B. Everyone is sitting on a train."
+    },
+    {
+      "startTime": 7.663,
+      "endTime": 10.988,
+      "text": "C. An airplane is parked beside a terminal."
+    },
+    {
+      "startTime": 11.788,
+      "endTime": 15.496,
+      "text": "D. A group is posing for a photograph on a lawn."
+    }
+  ],
+  "mock-07-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.054,
+      "text": "A. A stack of plates is on a restaurant counter."
+    },
+    {
+      "startTime": 4.854,
+      "endTime": 8.158,
+      "text": "B. Someone is opening a large umbrella."
+    },
+    {
+      "startTime": 8.958,
+      "endTime": 12.297,
+      "text": "C. A worker is kneeling beside a wall."
+    },
+    {
+      "startTime": 13.097,
+      "endTime": 16.741,
+      "text": "D. A person is sorting files into drawers."
+    }
+  ],
+  "mock-08-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.304,
+      "text": "A. Someone is opening a large umbrella."
+    },
+    {
+      "startTime": 4.104,
+      "endTime": 7.264,
+      "text": "B. A box is being loaded onto a boat."
+    },
+    {
+      "startTime": 8.064,
+      "endTime": 11.967,
+      "text": "C. A cardboard box is being handled by a worker."
+    },
+    {
+      "startTime": 12.767,
+      "endTime": 16.327,
+      "text": "D. A stack of plates is on a restaurant counter."
+    }
+  ],
+  "mock-08-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.554,
+      "text": "A. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 4.354,
+      "endTime": 8.288,
+      "text": "B. A worker is standing beside stacked supplies."
+    },
+    {
+      "startTime": 9.088,
+      "endTime": 12.147,
+      "text": "C. People are climbing into a boat."
+    },
+    {
+      "startTime": 12.947,
+      "endTime": 16.066,
+      "text": "D. A cyclist is crossing a street."
+    }
+  ],
+  "mock-09-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.224,
+      "text": "A. A cyclist is crossing a street."
+    },
+    {
+      "startTime": 4.024,
+      "endTime": 7.154,
+      "text": "B. A paint tray has been set on the floor."
+    },
+    {
+      "startTime": 7.954,
+      "endTime": 11.204,
+      "text": "C. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 12.004,
+      "endTime": 14.982,
+      "text": "D. Two workers are moving a desk."
+    }
+  ],
+  "mock-09-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.619,
+      "text": "A. Someone is opening a large umbrella."
+    },
+    {
+      "startTime": 4.419,
+      "endTime": 8.268,
+      "text": "B. A group is posing for a photograph on a lawn."
+    },
+    {
+      "startTime": 9.068,
+      "endTime": 12.697,
+      "text": "C. An airplane is parked beside a terminal."
+    },
+    {
+      "startTime": 13.497,
+      "endTime": 16.411,
+      "text": "D. A driver is parking a truck."
+    }
+  ],
+  "mock-10-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.627,
+      "text": "A. An empty cart is parked at a bus stop."
+    },
+    {
+      "startTime": 4.427,
+      "endTime": 7.528,
+      "text": "B. Someone is opening a large umbrella."
+    },
+    {
+      "startTime": 8.328,
+      "endTime": 12.184,
+      "text": "C. A worker is moving supplies with a pallet jack."
+    },
+    {
+      "startTime": 12.984,
+      "endTime": 16.281,
+      "text": "D. An airplane is parked beside a terminal."
+    }
+  ],
+  "mock-10-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.174,
+      "text": "A. A cardboard box is being handled by a worker."
+    },
+    {
+      "startTime": 4.974,
+      "endTime": 8.363,
+      "text": "B. Someone is hanging a picture on a wall."
+    },
+    {
+      "startTime": 9.163,
+      "endTime": 12.562,
+      "text": "C. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 13.362,
+      "endTime": 17.171,
+      "text": "D. A stack of plates is on a restaurant counter."
+    }
+  ],
+  "mock-11-extra-photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.692,
+      "text": "A. Several people are wearing yellow shirts."
+    },
+    {
+      "startTime": 4.492,
+      "endTime": 7.695,
+      "text": "B. A cart is being loaded onto a train."
+    },
+    {
+      "startTime": 8.495,
+      "endTime": 12.092,
+      "text": "C. A stack of plates is on a restaurant counter."
+    },
+    {
+      "startTime": 12.892,
+      "endTime": 15.812,
+      "text": "D. A customer is paying at a counter."
+    }
+  ],
+  "mock-11-extra-photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.834,
+      "text": "A. An airplane is parked beside a terminal."
+    },
+    {
+      "startTime": 4.634,
+      "endTime": 7.913,
+      "text": "B. A paint tray has been set on the floor."
+    },
+    {
+      "startTime": 8.713,
+      "endTime": 11.917,
+      "text": "C. A cyclist is crossing a street."
+    },
+    {
+      "startTime": 12.717,
+      "endTime": 15.561,
+      "text": "D. A gardener is trimming a hedge."
+    }
+  ]
+}

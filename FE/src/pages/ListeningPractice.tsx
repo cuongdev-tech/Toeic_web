@@ -1,9 +1,10 @@
+import VoicePicker from '../components/VoicePicker';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { fetchApi } from '../lib/api';
+import { Link, useNavigate } from 'react-router-dom';
+import { fetchApi, resolveMediaUrl } from '../lib/api';
 import TagFilter from '../components/TagFilter';
 import { logPracticeSession } from '../lib/practice-session';
-import { usePracticeGrades } from '../lib/practice-grade';
+import { fetchPracticeSet, practiceTicketFor, receiptsFor, usePracticeGrades } from '../lib/practice-grade';
 import { fetchSmartPreset } from '../lib/smart-preset';
 import {
   findActiveSegment,
@@ -137,6 +138,7 @@ export default function ListeningPractice() {
       logPracticeSession({
         kind: 'LISTENING',
         partNumber: part,
+        receipts: mode === 'choice' || mode === 'full' ? receiptsFor(picks) : [],
         total: questions.length,
         correct: mode === 'choice' || mode === 'full' ? choiceCorrect : Math.min(questions.length, Math.max(choiceCorrect, extra)),
         seconds: elapsed,
@@ -162,7 +164,7 @@ export default function ListeningPractice() {
       const params = new URLSearchParams({ part: String(part), limit: String(limit), listeningMode: mode });
       if (difficulty) params.set('difficulty', difficulty);
       if (tags.length) params.set('tags', tags.join(','));
-      const res = await fetchApi(`/tests/practice?${params.toString()}`);
+      const res = await fetchPracticeSet(`/tests/practice?${params.toString()}`);
       const list: ListeningQuestion[] = res.data?.questions || [];
       if (!list.length) throw new Error('Kho chưa có câu hỏi phù hợp.');
       setQuestions(list);
@@ -278,6 +280,7 @@ export default function ListeningPractice() {
   if (phase === 'setup') {
     return (
       <div className="page page-lg space-y-6">
+        <Link className="btn-secondary w-fit" to="/listening/saved">Đoạn nghe đã lưu</Link><VoicePicker />
         <div className="hero hero-sky">
           <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
           <div className="relative">
@@ -603,6 +606,19 @@ function AudioBlock({ question, transcript, useAudio, audioSource, mode }: {
   const [pointA, setPointA] = useState<number | null>(null);
   const [pointB, setPointB] = useState<number | null>(null);
   const [loopAB, setLoopAB] = useState(false);
+  const [clipMessage, setClipMessage] = useState('');
+  async function saveClip() {
+    const segment = transcript[Math.max(0, active)];
+    const start = pointA ?? segment?.startTime ?? 0;
+    const end = pointB ?? segment?.endTime ?? audioRef.current?.duration ?? 0;
+    try {
+      await fetchApi('/study/listening', { method: 'POST', body: JSON.stringify({
+        questionId: question.id, practiceTicket: practiceTicketFor(question.id), start, end, label: segment?.text.slice(0, 300) ?? '',
+      }) });
+      setClipMessage('Đã lưu đoạn nghe.');
+    } catch (error) { setClipMessage(error instanceof Error ? error.message : 'Chưa lưu được đoạn nghe.'); }
+  }
+
 
   const active = findActiveSegment(transcript, currentTime);
   const showKaraoke = mode === 'full';
@@ -612,6 +628,7 @@ function AudioBlock({ question, transcript, useAudio, audioSource, mode }: {
     setPointA(null);
     setPointB(null);
     setLoopAB(false);
+    setClipMessage('');
   }, [question.id]);
 
   useEffect(() => {
@@ -645,7 +662,7 @@ function AudioBlock({ question, transcript, useAudio, audioSource, mode }: {
         <FileText className="w-4 h-4" /> Đoạn nghe — Part {question.partNumber}
       </h4>
       {question.group?.imageUrl && (
-        <img src={question.group.imageUrl} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200 mb-3" />
+        <img src={resolveMediaUrl(question.group.imageUrl)} alt="Hình minh họa" className="max-w-full h-auto rounded-lg border border-slate-200 mb-3" />
       )}
       {useAudio && question.group?.audioUrl ? (
         <div className="space-y-3">
@@ -653,7 +670,7 @@ function AudioBlock({ question, transcript, useAudio, audioSource, mode }: {
             ref={audioRef}
             controls
             controlsList="nodownload"
-            src={question.group.audioUrl}
+            src={resolveMediaUrl(question.group.audioUrl)}
             className="w-full h-12"
             onTimeUpdate={onTimeUpdate}
             onLoadedMetadata={onTimeUpdate}
@@ -730,6 +747,11 @@ function AudioBlock({ question, transcript, useAudio, audioSource, mode }: {
           {question.group.passageText}
         </div>
       )}
+      <div className="mt-3 flex gap-3 flex-wrap">
+        <button type="button" className="btn-secondary" onClick={() => void saveClip()}>Lưu đoạn khó</button>
+        <Link to="/listening/saved" className="underline self-center text-sm">Xem đoạn đã lưu</Link>
+      </div>
+      {clipMessage && <p role="status" className="mt-2 text-sm">{clipMessage}</p>}
       {!showKaraoke && (
         <p className="text-xs text-slate-400 mt-3 flex items-center gap-1"><BookOpen className="w-3.5 h-3.5" /> Chế độ này ẩn transcript để luyện nghe thật — mode Full sẽ hiện karaoke.</p>
       )}

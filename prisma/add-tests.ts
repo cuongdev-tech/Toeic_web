@@ -1,11 +1,17 @@
 /* Cộng thêm đề thi vào kho (KHÔNG xóa gì cả, chạy lại cũng không trùng).
  * Chạy: npx tsx prisma/add-tests.ts   (DB local qua DATABASE_URL trong .env)
  */
-import { PrismaClient } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { prisma } from '../src/config/prisma';
+import { readExam } from '../src/controllers/test-attempt.controller';
+import type { Prisma } from '../src/generated/prisma/client';
+import { workplaceTests } from './workplace-tests';
+import { loadFullMock } from './full-mock/pack';
+import { seriesTargets } from './full-mock/series-targets';
+import { STANDARD_PART_COUNTS } from '../src/utils/toeic-standard';
 
-const prisma = new PrismaClient();
 
-type QDef = {
+export type QDef = {
   part: number;
   text: string;
   options: string[];
@@ -19,8 +25,18 @@ type GroupDef = {
   part: number;
   title: string;
   passage?: string;
+  audioUrl?: string;
+  imageUrl?: string;
   transcript?: { startTime: number; endTime: number; text: string }[];
   questions: QDef[];
+};
+
+export type TestDef = {
+  id?: string;
+  format?: 'STANDARD' | 'CUSTOM';
+  data: { title: string; description: string; duration: number };
+  solo: QDef[];
+  groups: GroupDef[];
 };
 
 const fmt = (letter: string, text: string) => `${letter}. ${text}`;
@@ -240,54 +256,76 @@ const TEST7_GROUPS: GroupDef[] = [
 ];
 
 async function createTestWithContent(
-  testData: { title: string; description: string; duration: number },
-  solo: QDef[],
-  groups: GroupDef[],
+  tx: Prisma.TransactionClient,
+  { id, data: testData, solo, groups, format = 'CUSTOM' }: TestDef,
+  versioned: boolean,
 ) {
-  const existed = await prisma.test.findFirst({ where: { title: testData.title }, select: { id: true } });
-  if (existed) {
-    console.log(`Bo qua (da co): ${testData.title}`);
-    return null;
+  const renamed = seriesTargets.find(target => target.originalTitle === testData.title)?.title;
+  const titles = [testData.title, ...(renamed ? [renamed] : [])];
+  const existed = await tx.test.findFirst({
+    where: id ? { OR: [{ id }, { title: { in: titles } }] } : { title: { in: titles } }, select: { id: true },
+  });
+  if (existed) return `Bo qua (da co): ${testData.title}`;
+  const test = { id: id ?? randomUUID(), ...testData, format };
+  if (versioned) {
+    await tx.test.create({ data: { ...test, status: 'PUBLISHED', reviewState: 'PUBLISHED' }, select: { id: true } });
+  } else {
+    // Prisma's generated defaults reference reviewState even when the caller omits it.
+    await tx.$executeRaw`
+      INSERT INTO "tests" ("id", "title", "description", "duration", "format", "status", "updatedAt")
+      VALUES (${test.id}, ${test.title}, ${test.description}, ${test.duration}, ${format}::"TestFormat", 'PUBLISHED', CURRENT_TIMESTAMP)
+    `;
   }
-  const test = await prisma.test.create({ data: { ...testData, status: 'PUBLISHED' } });
   let order = 0;
-  const link = async (questionId: string) => {
+  const perPart: Record<number, number> = {};
+  let preceding = 0;
+  for (const [part, count] of Object.entries(STANDARD_PART_COUNTS)) {
+    perPart[Number(part)] = preceding;
+    preceding += count;
+  }
+  const addQuestion = async (q: QDef, groupId: string | null) => {
+    const created = await tx.question.create({
+      data: {
+        groupId, partNumber: q.part, questionText: q.text, options: q.options,
+        correctAnswer: q.correct, explanation: q.explanation, difficulty: q.difficulty ?? 'MEDIUM', tags: q.tags,
+      },
+      select: { id: true },
+    });
     order += 1;
-    await prisma.testQuestion.create({ data: { testId: test.id, questionId, orderIndex: order } });
+    const orderIndex = format === 'STANDARD' ? ++perPart[q.part] : order;
+    await tx.testQuestion.create({ data: { testId: test.id, questionId: created.id, orderIndex }, select: { id: true } });
   };
   for (const q of solo) {
-    const created = await prisma.question.create({
-      data: {
-        groupId: null, partNumber: q.part, questionText: q.text, options: q.options,
-        correctAnswer: q.correct, explanation: q.explanation, difficulty: q.difficulty || 'MEDIUM', tags: q.tags,
-      },
-    });
-    await link(created.id);
+    await addQuestion(q, null);
   }
   for (const g of groups) {
-    const group = await prisma.questionGroup.create({
+    const group = await tx.questionGroup.create({
       data: {
         testId: test.id, title: g.title, partNumber: g.part,
-        passageText: g.passage || null, transcript: g.transcript || [],
+        passageText: g.passage || null, transcript: g.transcript || [], audioUrl: g.audioUrl, imageUrl: g.imageUrl,
       },
+      select: { id: true },
     });
     for (const q of g.questions) {
-      const created = await prisma.question.create({
-        data: {
-          groupId: group.id, partNumber: q.part, questionText: q.text, options: q.options,
-          correctAnswer: q.correct, explanation: q.explanation, difficulty: q.difficulty || 'MEDIUM', tags: q.tags,
-        },
-      });
-      await link(created.id);
+      await addQuestion(q, group.id);
     }
   }
-  const count = solo.length + groups.reduce((n, g) => n + g.questions.length, 0);
-  console.log(`Da them: ${testData.title} (${count} cau)`);
-  return test;
+  if (versioned) {
+    const snapshot = await readExam(tx, test.id, test);
+    await tx.testVersion.create({
+      data: { testId: test.id, number: 1, snapshot: snapshot as unknown as Prisma.InputJsonValue }, select: { id: true },
+    });
+  }
+  return `Da them: ${testData.title} (${order} cau)`;
 }
 
 async function main() {
-  const defs: { data: { title: string; description: string; duration: number }; solo: QDef[]; groups: GroupDef[] }[] = [
+  const dbHost = new URL(process.env.DATABASE_URL ?? 'postgresql://invalid').hostname;
+  if (process.env.NODE_ENV === 'production' || !['localhost', '127.0.0.1', '[::1]'].includes(dbHost)) {
+    throw new Error('Dữ liệu đề mẫu chỉ được nạp vào PostgreSQL local.');
+  }
+  const fullMock = loadFullMock().definition;
+  const defs: TestDef[] = process.argv.includes('--full-mock') ? [fullMock] : [
     {
       data: { title: 'Luyện ngữ pháp Part 5 — 20 câu', description: '20 câu ngữ pháp Part 5 đúng 12 chủ điểm: thì, bị động, mệnh đề quan hệ, so sánh, từ loại... Mỗi câu đều có giải thích.', duration: 20 },
       solo: TEST4_SOLO, groups: [],
@@ -304,10 +342,19 @@ async function main() {
       data: { title: 'Thi thử tổng hợp 60', description: 'Đề tổng hợp 60 phút phủ 6 Part Nghe–Đọc: làm 1 lượt là biết trình độ hiện tại.', duration: 60 },
       solo: TEST7_SOLO, groups: TEST7_GROUPS,
     },
+    ...workplaceTests,
+    fullMock,
   ];
-  for (const d of defs) {
-    await createTestWithContent(d.data, d.solo, d.groups);
-  }
+  const messages = await prisma.$transaction(async tx => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(193059254)`;
+    const [schema] = await tx.$queryRaw<{ versioned: boolean }[]>`
+      SELECT to_regclass('test_versions') IS NOT NULL AS versioned
+    `;
+    const results = [];
+    for (const definition of defs) results.push(await createTestWithContent(tx, definition, schema.versioned));
+    return results;
+  }, { timeout: 60_000 });
+  for (const message of messages) console.log(message);
   const totalQ = await prisma.question.count();
   const totalT = await prisma.test.count();
   console.log(`Tong kho hien tai: ${totalT} de, ${totalQ} cau hoi.`);

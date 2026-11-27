@@ -3,10 +3,31 @@ name: CI
 on:
   push:
   pull_request:
+  workflow_call:
 
 jobs:
   validate:
     runs-on: ubuntu-latest
+    env:
+      DATABASE_URL: postgresql://toeic_ci:toeic_ci@127.0.0.1:5432/toeic_ci
+      JWT_SECRET: toeic-ci-test-secret
+      TOEIC_INTEGRATION_TESTS: '1'
+      RATE_LIMIT_STORE: postgres
+      VITE_API_BASE_URL: http://127.0.0.1:5201/api/v1
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: toeic_ci
+          POSTGRES_PASSWORD: toeic_ci
+          POSTGRES_DB: toeic_ci
+        ports:
+          - '5432:5432'
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U toeic_ci -d toeic_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -14,11 +35,37 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm audit --audit-level=high
       - run: npx prisma validate
-        env:
-          DATABASE_URL: "postgresql://user:password@localhost:5432/mydb"
       - run: npx prisma generate
-        env:
-          DATABASE_URL: "postgresql://user:password@localhost:5432/mydb"
       - run: npx tsc --noEmit
+      - run: npm run typecheck:fe
+      - run: npx prisma migrate deploy
+      - run: npx prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --exit-code
+      - name: Verify upgrade from the original schema
+        run: |
+          printf 'CREATE SCHEMA legacy_check;' | npx prisma db execute --stdin
+          export DATABASE_URL="${DATABASE_URL}?schema=legacy_check"
+          npx prisma db execute --file prisma/migrations/20260820171225_init/migration.sql
+          npx prisma db execute --stdin <<'SQL'
+          INSERT INTO "User" ("id", "email", "password")
+          VALUES ('legacy-fixture', 'legacy@example.test', 'fixture');
+          SQL
+          npx prisma migrate resolve --applied 20260820171225_init
+          npx prisma migrate deploy
+          npx prisma db execute --stdin <<'SQL'
+          DO $verify$
+          BEGIN
+            IF NOT EXISTS (SELECT FROM "users" WHERE "id" = 'legacy-fixture'
+              AND "fullName" = 'legacy@example.test') THEN
+              RAISE EXCEPTION 'Legacy fixture was lost';
+            END IF;
+          END;
+          $verify$;
+          SQL
+      - run: npm test
+      - run: npm run build
       - run: npm run build:fe
+      - run: npx prisma db seed
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:e2e

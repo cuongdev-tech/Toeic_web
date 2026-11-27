@@ -1,4 +1,5 @@
-import React, { Suspense, lazy } from 'react';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { flushPracticeSessions } from './lib/practice-session';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import Navbar from './components/Navbar';
 import { getAccessToken, getStoredUserRaw } from './lib/api';
@@ -8,17 +9,17 @@ import Register from './pages/Register';
 import Tests from './pages/Tests';
 import Vocab from './pages/Vocab';
 import TranscriptHistory from './pages/TranscriptHistory';
-import AdminTests from './pages/AdminTests';
-import TestReview from './pages/TestReview';
-import TestRoom from './pages/TestRoom';
-import AdminTestEditor from './pages/AdminTestEditor';
 import Profile from './pages/Profile';
 import Landing from './pages/Landing';
-import AdminUsers from './pages/AdminUsers';
 import PasswordReset from './pages/PasswordReset';
-import AdminAuditLogs from './pages/AdminAuditLogs';
-import AdminTestPreview from './pages/AdminTestPreview';
-import AdminUserDetail from './pages/AdminUserDetail';
+const AdminTests = lazy(() => import('./pages/AdminTests'));
+const TestReview = lazy(() => import('./pages/TestReview'));
+const TestRoom = lazy(() => import('./pages/TestRoom'));
+const AdminTestEditor = lazy(() => import('./pages/AdminTestEditor'));
+const AdminUsers = lazy(() => import('./pages/AdminUsers'));
+const AdminAuditLogs = lazy(() => import('./pages/AdminAuditLogs'));
+const AdminTestPreview = lazy(() => import('./pages/AdminTestPreview'));
+const AdminUserDetail = lazy(() => import('./pages/AdminUserDetail'));
 const AdminVocab = lazy(() => import('./pages/AdminVocab'));
 
 // Code-split các trang chứa biểu đồ để Recharts không phình chunk ban đầu.
@@ -38,7 +39,28 @@ const Grammar = lazy(() => import('./pages/Grammar'));
 const MiniTest = lazy(() => import('./pages/MiniTest'));
 const Daily = lazy(() => import('./pages/Daily'));
 const Pronunciation = lazy(() => import('./pages/Pronunciation'));
+const StudyLibrary = lazy(() => import('./pages/StudyLibrary'));
+const StudyPlan = lazy(() => import('./pages/StudyPlan'));
+const ContentStudio = lazy(() => import('./pages/ContentStudio'));
+const AccountSecurity = lazy(() => import('./pages/AccountSecurity'));
+const VerifyEmail = lazy(() => import('./pages/AccountSecurity').then(module => ({ default: module.VerifyEmail })));
+const StudyReminder = lazy(() => import('./components/StudyReminder'));
 const Today = lazy(() => import('./pages/Today'));
+
+class PageErrorBoundary extends React.Component<React.PropsWithChildren, { failed: boolean }> {
+  state = { failed: false };
+
+  static getDerivedStateFromError() { return { failed: true }; }
+
+  render() {
+    return this.state.failed ? (
+      <section className="page page-md py-12 space-y-4" role="alert">
+        <p>Trang gặp lỗi khi tải. Bạn có thể tải lại trang.</p>
+        <button className="btn-secondary" onClick={() => window.location.reload()}>Tải lại</button>
+      </section>
+    ) : this.props.children;
+  }
+}
 
 function PageFallback() {
   return (
@@ -156,12 +178,20 @@ function AppFooter() {
 }
 
 export default function App() {
+  useEffect(() => {
+    void flushPracticeSessions();
+    const flush = () => { void flushPracticeSessions(); };
+    window.addEventListener('online', flush);
+    return () => window.removeEventListener('online', flush);
+  }, []);
+
   return (
     <BrowserRouter>
       <div className="min-h-screen text-slate-900 antialiased flex flex-col selection:bg-primary-500 selection:text-white">
         <Navbar />
+        <Suspense fallback={null}><StudyReminder /></Suspense>
         <main className="flex-1 w-full flex flex-col">
-          <Suspense fallback={<PageFallback />}>
+          <PageErrorBoundary><Suspense fallback={<PageFallback />}>
           <Routes>
             <Route path="/" element={<HomeRoute />} />
             <Route 
@@ -198,7 +228,14 @@ export default function App() {
                 </PrivateRoute>
               }
             />
+            <Route path="/vocab/collections" element={<PrivateRoute><StudyLibrary /></PrivateRoute>} />
+            <Route path="/listening/saved" element={<PrivateRoute><StudyLibrary listening /></PrivateRoute>} />
+            <Route path="/study-plan" element={<PrivateRoute><StudyPlan /></PrivateRoute>} />
+            <Route path="/weekly-report" element={<PrivateRoute><StudyPlan weekly /></PrivateRoute>} />
             <Route path="/profile" element={<PrivateRoute><Profile /></PrivateRoute>} />
+            <Route path="/account-security" element={<PrivateRoute><AccountSecurity /></PrivateRoute>} />
+            <Route path="/verify-email" element={<VerifyEmail />} />
+            <Route path="/content-studio" element={<PrivateRoute><ContentStudio /></PrivateRoute>} />
             <Route 
               path="/vocab" 
               element={
@@ -374,7 +411,7 @@ export default function App() {
             />
             <Route path="*" element={<NotFound />} />
           </Routes>
-          </Suspense>
+          </Suspense></PageErrorBoundary>
         </main>
         <AppFooter />
       </div>

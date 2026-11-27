@@ -1,0 +1,1385 @@
+{
+  "photo-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.444,
+      "text": "A. A man is reaching for a suitcase."
+    },
+    {
+      "startTime": 4.294,
+      "endTime": 7.398,
+      "text": "B. A man is seated behind a desk."
+    },
+    {
+      "startTime": 8.248,
+      "endTime": 11.592,
+      "text": "C. A woman is walking past a doorway."
+    },
+    {
+      "startTime": 12.442,
+      "endTime": 15.816,
+      "text": "D. Several people are sitting on a bench."
+    }
+  ],
+  "photo-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.079,
+      "text": "A. A bowl of fruit is being weighed."
+    },
+    {
+      "startTime": 3.929,
+      "endTime": 7.053,
+      "text": "B. Cups are stacked beside a sink."
+    },
+    {
+      "startTime": 7.903,
+      "endTime": 11.532,
+      "text": "C. Cookies are arranged on baking trays."
+    },
+    {
+      "startTime": 12.382,
+      "endTime": 15.511,
+      "text": "D. Bread is being sliced on a board."
+    }
+  ],
+  "photo-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.294,
+      "text": "A. People are carrying a mattress."
+    },
+    {
+      "startTime": 4.144,
+      "endTime": 7.318,
+      "text": "B. A worker is using a welding tool."
+    },
+    {
+      "startTime": 8.168,
+      "endTime": 11.082,
+      "text": "C. A worker is polishing a shoe."
+    },
+    {
+      "startTime": 11.932,
+      "endTime": 15.121,
+      "text": "D. A man is putting books on a shelf."
+    }
+  ],
+  "photo-4": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.414,
+      "text": "A. A person is pushing a wheelbarrow."
+    },
+    {
+      "startTime": 4.264,
+      "endTime": 7.233,
+      "text": "B. A person is painting a ceiling."
+    },
+    {
+      "startTime": 8.083,
+      "endTime": 11.187,
+      "text": "C. People are unloading a bicycle."
+    },
+    {
+      "startTime": 12.037,
+      "endTime": 14.891,
+      "text": "D. A person is climbing a ladder."
+    }
+  ],
+  "photo-5": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.589,
+      "text": "A. A man is stacking chairs by hand."
+    },
+    {
+      "startTime": 4.439,
+      "endTime": 7.868,
+      "text": "B. A crane is lifting a boat out of the water."
+    },
+    {
+      "startTime": 8.718,
+      "endTime": 12.522,
+      "text": "C. A forklift is carrying a load of boxes."
+    },
+    {
+      "startTime": 13.372,
+      "endTime": 16.666,
+      "text": "D. A driver is filling a car with fuel."
+    }
+  ],
+  "photo-6": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.009,
+      "text": "A. Several people are unpacking bicycles."
+    },
+    {
+      "startTime": 4.859,
+      "endTime": 9.128,
+      "text": "B. A man is demonstrating a food preparation technique."
+    },
+    {
+      "startTime": 9.978,
+      "endTime": 13.522,
+      "text": "C. People are watching a pianist perform."
+    },
+    {
+      "startTime": 14.372,
+      "endTime": 17.76,
+      "text": "D. A man is repairing a computer keyboard."
+    }
+  ],
+  "response-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 2.929,
+      "text": "When should we send the sample?"
+    },
+    {
+      "startTime": 3.779,
+      "endTime": 6.983,
+      "text": "A. Before noon, if possible."
+    },
+    {
+      "startTime": 7.833,
+      "endTime": 10.612,
+      "text": "B. It weighs about two kilos."
+    },
+    {
+      "startTime": 11.462,
+      "endTime": 14.131,
+      "text": "C. The printer is over there."
+    }
+  ],
+  "response-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.134,
+      "text": "Who approved the expense report?"
+    },
+    {
+      "startTime": 3.984,
+      "endTime": 6.583,
+      "text": "A. Leena signed it yesterday."
+    },
+    {
+      "startTime": 7.433,
+      "endTime": 9.587,
+      "text": "B. On the third floor."
+    },
+    {
+      "startTime": 10.437,
+      "endTime": 13.166,
+      "text": "C. About seventy dollars."
+    }
+  ],
+  "response-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.204,
+      "text": "Would you like me to reserve a table?"
+    },
+    {
+      "startTime": 4.054,
+      "endTime": 6.718,
+      "text": "A. I returned it last week."
+    },
+    {
+      "startTime": 7.568,
+      "endTime": 10.152,
+      "text": "B. The table is made of oak."
+    },
+    {
+      "startTime": 11.002,
+      "endTime": 15.146,
+      "text": "C. Yes, for three people, please."
+    }
+  ],
+  "response-4": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.339,
+      "text": "Where did you park the delivery van?"
+    },
+    {
+      "startTime": 4.189,
+      "endTime": 6.848,
+      "text": "A. It arrived around seven."
+    },
+    {
+      "startTime": 7.698,
+      "endTime": 9.972,
+      "text": "B. I ordered two more."
+    },
+    {
+      "startTime": 10.822,
+      "endTime": 13.466,
+      "text": "C. Next to the loading dock."
+    }
+  ],
+  "response-5": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.254,
+      "text": "Why is the reception area empty?"
+    },
+    {
+      "startTime": 4.104,
+      "endTime": 6.733,
+      "text": "A. The visitors are on a tour."
+    },
+    {
+      "startTime": 7.583,
+      "endTime": 10.058,
+      "text": "B. By Tuesday evening."
+    },
+    {
+      "startTime": 10.908,
+      "endTime": 13.517,
+      "text": "C. About twenty chairs."
+    }
+  ],
+  "response-6": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.844,
+      "text": "How often do you inventory the stockroom?"
+    },
+    {
+      "startTime": 4.694,
+      "endTime": 7.193,
+      "text": "A. There are six boxes."
+    },
+    {
+      "startTime": 8.043,
+      "endTime": 10.427,
+      "text": "B. Every other Friday."
+    },
+    {
+      "startTime": 11.277,
+      "endTime": 13.944,
+      "text": "C. It's behind the office."
+    }
+  ],
+  "response-7": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.544,
+      "text": "Could I borrow your stapler for a moment?"
+    },
+    {
+      "startTime": 4.394,
+      "endTime": 6.868,
+      "text": "A. There are fifty pages."
+    },
+    {
+      "startTime": 7.718,
+      "endTime": 10.13,
+      "text": "B. The shipment was delayed."
+    },
+    {
+      "startTime": 10.98,
+      "endTime": 14.209,
+      "text": "C. Sure, it's on my desk."
+    }
+  ],
+  "response-8": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.779,
+      "text": "Is the new café open today or tomorrow?"
+    },
+    {
+      "startTime": 4.629,
+      "endTime": 7.338,
+      "text": "A. It opens tomorrow morning."
+    },
+    {
+      "startTime": 8.188,
+      "endTime": 11.082,
+      "text": "B. Two cups, please."
+    },
+    {
+      "startTime": 11.932,
+      "endTime": 14.357,
+      "text": "C. The menu looks good."
+    }
+  ],
+  "response-9": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.344,
+      "text": "I can't find the revised schedule."
+    },
+    {
+      "startTime": 4.194,
+      "endTime": 7.048,
+      "text": "A. It's usually twice a month."
+    },
+    {
+      "startTime": 7.898,
+      "endTime": 10.852,
+      "text": "B. I'll forward the latest version."
+    },
+    {
+      "startTime": 11.702,
+      "endTime": 14.701,
+      "text": "C. No, I took the bus."
+    }
+  ],
+  "response-10": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.389,
+      "text": "How long does the installation take?"
+    },
+    {
+      "startTime": 4.239,
+      "endTime": 6.648,
+      "text": "A. On the wall by the door."
+    },
+    {
+      "startTime": 7.498,
+      "endTime": 10.547,
+      "text": "B. It usually takes about an hour."
+    },
+    {
+      "startTime": 11.397,
+      "endTime": 13.981,
+      "text": "C. Yesterday afternoon."
+    }
+  ],
+  "response-11": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.524,
+      "text": "Haven't we met at a conference before?"
+    },
+    {
+      "startTime": 4.374,
+      "endTime": 7.208,
+      "text": "A. It seats two hundred people."
+    },
+    {
+      "startTime": 8.058,
+      "endTime": 10.972,
+      "text": "B. The registration fee was low."
+    },
+    {
+      "startTime": 11.822,
+      "endTime": 15.776,
+      "text": "C. Yes, at the design expo last year."
+    }
+  ],
+  "response-12": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.429,
+      "text": "Which envelope contains the invoice?"
+    },
+    {
+      "startTime": 4.279,
+      "endTime": 7.473,
+      "text": "A. It costs five dollars to mail."
+    },
+    {
+      "startTime": 8.323,
+      "endTime": 10.647,
+      "text": "B. I'll pay by card."
+    },
+    {
+      "startTime": 11.497,
+      "endTime": 14.096,
+      "text": "C. The blue one on the counter."
+    }
+  ],
+  "response-13": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.484,
+      "text": "How did you get to the convention center?"
+    },
+    {
+      "startTime": 4.334,
+      "endTime": 7.058,
+      "text": "A. I took the airport shuttle."
+    },
+    {
+      "startTime": 7.908,
+      "endTime": 11.362,
+      "text": "B. It was built in 2005."
+    },
+    {
+      "startTime": 12.212,
+      "endTime": 15.556,
+      "text": "C. The main entrance closes at six."
+    }
+  ],
+  "response-14": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.954,
+      "text": "Would it be possible to move Friday's appointment?"
+    },
+    {
+      "startTime": 4.804,
+      "endTime": 8.433,
+      "text": "A. Yes, the files are in this box."
+    },
+    {
+      "startTime": 9.283,
+      "endTime": 11.877,
+      "text": "B. It took her half an hour."
+    },
+    {
+      "startTime": 12.727,
+      "endTime": 16.091,
+      "text": "C. I have a slot on Monday instead."
+    }
+  ],
+  "response-15": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.389,
+      "text": "Didn't you order a replacement battery?"
+    },
+    {
+      "startTime": 4.239,
+      "endTime": 6.953,
+      "text": "A. The red button turns it on."
+    },
+    {
+      "startTime": 7.803,
+      "endTime": 10.197,
+      "text": "B. About a meter long."
+    },
+    {
+      "startTime": 11.047,
+      "endTime": 14.546,
+      "text": "C. I did, but it hasn't arrived."
+    }
+  ],
+  "response-16": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.309,
+      "text": "What should I write on the return label?"
+    },
+    {
+      "startTime": 4.159,
+      "endTime": 7.003,
+      "text": "A. The label printer was repaired."
+    },
+    {
+      "startTime": 7.853,
+      "endTime": 10.772,
+      "text": "B. Use the address on your receipt."
+    },
+    {
+      "startTime": 11.622,
+      "endTime": 14.266,
+      "text": "C. We bought it last month."
+    }
+  ],
+  "response-17": [
+    {
+      "startTime": 0.35,
+      "endTime": 2.944,
+      "text": "Do we need to print the agenda?"
+    },
+    {
+      "startTime": 3.794,
+      "endTime": 7.293,
+      "text": "A. No, everyone has it by email."
+    },
+    {
+      "startTime": 8.143,
+      "endTime": 10.772,
+      "text": "B. The meeting lasted an hour."
+    },
+    {
+      "startTime": 11.622,
+      "endTime": 14.241,
+      "text": "C. Page three is missing."
+    }
+  ],
+  "response-18": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.149,
+      "text": "Why don't we take a short break?"
+    },
+    {
+      "startTime": 3.999,
+      "endTime": 8.553,
+      "text": "A. Good idea. Let's meet here in ten minutes."
+    },
+    {
+      "startTime": 9.403,
+      "endTime": 12.342,
+      "text": "B. It was delivered on a Tuesday."
+    },
+    {
+      "startTime": 13.192,
+      "endTime": 15.911,
+      "text": "C. There were three errors in it."
+    }
+  ],
+  "response-19": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.704,
+      "text": "Who will cover the front desk during lunch?"
+    },
+    {
+      "startTime": 4.554,
+      "endTime": 7.283,
+      "text": "A. The desks were delivered in May."
+    },
+    {
+      "startTime": 8.133,
+      "endTime": 10.982,
+      "text": "B. I think Omar volunteered."
+    },
+    {
+      "startTime": 11.832,
+      "endTime": 15.241,
+      "text": "C. There are sandwiches in the refrigerator."
+    }
+  ],
+  "response-20": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.404,
+      "text": "How much storage space does the basic plan include?"
+    },
+    {
+      "startTime": 5.254,
+      "endTime": 8.078,
+      "text": "A. The basic plan is popular."
+    },
+    {
+      "startTime": 8.928,
+      "endTime": 11.602,
+      "text": "B. Please speak more slowly."
+    },
+    {
+      "startTime": 12.452,
+      "endTime": 14.886,
+      "text": "C. Fifty gigabytes."
+    }
+  ],
+  "response-21": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.359,
+      "text": "The screen in the meeting room is blank."
+    },
+    {
+      "startTime": 4.209,
+      "endTime": 6.733,
+      "text": "A. The train leaves at ten."
+    },
+    {
+      "startTime": 7.583,
+      "endTime": 10.212,
+      "text": "B. I'll bring a blank form."
+    },
+    {
+      "startTime": 11.062,
+      "endTime": 13.946,
+      "text": "C. Try reconnecting the cable."
+    }
+  ],
+  "response-22": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.254,
+      "text": "Where can I get a spare locker key?"
+    },
+    {
+      "startTime": 4.104,
+      "endTime": 7.463,
+      "text": "A. Only two towels, please."
+    },
+    {
+      "startTime": 8.313,
+      "endTime": 11.547,
+      "text": "B. Ask the attendant at the pool desk."
+    },
+    {
+      "startTime": 12.397,
+      "endTime": 14.927,
+      "text": "C. It opens at seven."
+    }
+  ],
+  "response-23": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.204,
+      "text": "Will the delivery arrive by three?"
+    },
+    {
+      "startTime": 4.054,
+      "endTime": 6.738,
+      "text": "A. The parcel is quite heavy."
+    },
+    {
+      "startTime": 7.588,
+      "endTime": 10.977,
+      "text": "B. The dispatcher expects it at two thirty."
+    },
+    {
+      "startTime": 11.827,
+      "endTime": 15.241,
+      "text": "C. I'd like three more, please."
+    }
+  ],
+  "response-24": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.799,
+      "text": "Can you stay for the entire orientation?"
+    },
+    {
+      "startTime": 4.649,
+      "endTime": 7.023,
+      "text": "A. There are three exits."
+    },
+    {
+      "startTime": 7.873,
+      "endTime": 10.352,
+      "text": "B. I read it last night."
+    },
+    {
+      "startTime": 11.202,
+      "endTime": 14.211,
+      "text": "C. I have to leave halfway through."
+    }
+  ],
+  "response-25": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.889,
+      "text": "Has anyone backed up the customer files?"
+    },
+    {
+      "startTime": 4.739,
+      "endTime": 7.318,
+      "text": "A. It has twelve shelves."
+    },
+    {
+      "startTime": 8.168,
+      "endTime": 10.982,
+      "text": "B. Priya did it before lunch."
+    },
+    {
+      "startTime": 11.832,
+      "endTime": 14.462,
+      "text": "C. We'll hire more staff."
+    }
+  ],
+  "part-3-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 6.928,
+      "text": "Our training room has a broken projector. Is there another room available this afternoon?"
+    },
+    {
+      "startTime": 7.428,
+      "endTime": 13.297,
+      "text": "Room 204 is free after two, but it only has twelve seats."
+    },
+    {
+      "startTime": 13.797,
+      "endTime": 20.201,
+      "text": "We only have nine people. I'll ask Facilities to put a sign on the old door."
+    },
+    {
+      "startTime": 20.701,
+      "endTime": 26.199,
+      "text": "Good. I'll change the room number in the calendar invitation now."
+    },
+    {
+      "startTime": 26.699,
+      "endTime": 29.019,
+      "text": "Why must the group move?"
+    },
+    {
+      "startTime": 29.519,
+      "endTime": 32.138,
+      "text": "How many people will attend?"
+    },
+    {
+      "startTime": 32.638,
+      "endTime": 34.792,
+      "text": "What will be updated?"
+    }
+  ],
+  "part-3-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 7.623,
+      "text": "Hi, this is Westbay Supplies. I'm calling about your order for forty blue folders."
+    },
+    {
+      "startTime": 8.123,
+      "endTime": 14.402,
+      "text": "Thanks. The package arrived this morning, but the folders are green."
+    },
+    {
+      "startTime": 14.902,
+      "endTime": 23.47,
+      "text": "I'm sorry. We can send the blue ones overnight. The driver can collect the green ones when delivering them."
+    },
+    {
+      "startTime": 23.97,
+      "endTime": 29.354,
+      "text": "That works. I need the blue ones for Thursday's conference."
+    },
+    {
+      "startTime": 29.854,
+      "endTime": 33.018,
+      "text": "What problem does the customer report?"
+    },
+    {
+      "startTime": 33.518,
+      "endTime": 36.467,
+      "text": "Who will collect the incorrect items?"
+    },
+    {
+      "startTime": 36.967,
+      "endTime": 40.111,
+      "text": "When does the customer need the folders?"
+    }
+  ],
+  "part-3-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.724,
+      "text": "I'd like to order sandwiches for a department lunch on Friday."
+    },
+    {
+      "startTime": 5.224,
+      "endTime": 10.613,
+      "text": "We can prepare those. How many attendees are you expecting?"
+    },
+    {
+      "startTime": 11.113,
+      "endTime": 19.171,
+      "text": "Sixteen. Two of them need a vegetarian option. May we collect the order around eleven?"
+    },
+    {
+      "startTime": 19.671,
+      "endTime": 25.13,
+      "text": "Yes. You'll receive a payment link by email this afternoon."
+    },
+    {
+      "startTime": 25.63,
+      "endTime": 28.599,
+      "text": "Why is the caller placing an order?"
+    },
+    {
+      "startTime": 29.099,
+      "endTime": 31.813,
+      "text": "What special request is made?"
+    },
+    {
+      "startTime": 32.313,
+      "endTime": 35.707,
+      "text": "How will the caller get payment information?"
+    }
+  ],
+  "part-3-4": [
+    {
+      "startTime": 0.35,
+      "endTime": 6.119,
+      "text": "Good afternoon. The tap in my kitchen has been leaking since yesterday."
+    },
+    {
+      "startTime": 6.619,
+      "endTime": 11.332,
+      "text": "I can send someone on Tuesday morning or Wednesday afternoon."
+    },
+    {
+      "startTime": 11.832,
+      "endTime": 19.286,
+      "text": "I work from home on Wednesday, so that would be better. Should I clear the cabinet below the sink?"
+    },
+    {
+      "startTime": 19.786,
+      "endTime": 25.324,
+      "text": "Yes, please. The plumber needs room to reach the pipes."
+    },
+    {
+      "startTime": 25.824,
+      "endTime": 28.203,
+      "text": "What needs to be repaired?"
+    },
+    {
+      "startTime": 28.703,
+      "endTime": 31.088,
+      "text": "Which time is preferred?"
+    },
+    {
+      "startTime": 31.588,
+      "endTime": 33.882,
+      "text": "What should the resident do?"
+    }
+  ],
+  "part-3-5": [
+    {
+      "startTime": 0.35,
+      "endTime": 4.439,
+      "text": "Can you help me move this framed print to the east gallery?"
+    },
+    {
+      "startTime": 4.939,
+      "endTime": 11.467,
+      "text": "Yes, but we'll need a padded trolley. The one in the storeroom is being used."
+    },
+    {
+      "startTime": 11.967,
+      "endTime": 17.341,
+      "text": "I saw another one near the freight elevator. Can you bring it here?"
+    },
+    {
+      "startTime": 17.841,
+      "endTime": 23.785,
+      "text": "Sure. I'll also ask Mel to unlock the gallery before we go up."
+    },
+    {
+      "startTime": 24.285,
+      "endTime": 26.369,
+      "text": "What is being moved?"
+    },
+    {
+      "startTime": 26.869,
+      "endTime": 29.923,
+      "text": "Where did someone see another trolley?"
+    },
+    {
+      "startTime": 30.423,
+      "endTime": 32.982,
+      "text": "What will Mel be asked to do?"
+    }
+  ],
+  "part-3-6": [
+    {
+      "startTime": 0.35,
+      "endTime": 6.479,
+      "text": "I purchased a ticket to Bellford for the eight ten train. Is it still on time?"
+    },
+    {
+      "startTime": 6.979,
+      "endTime": 14.597,
+      "text": "That train was canceled because of a signal fault. Your ticket is valid on the nine o'clock departure."
+    },
+    {
+      "startTime": 15.097,
+      "endTime": 19.356,
+      "text": "Great. Do I have to print a replacement?"
+    },
+    {
+      "startTime": 19.856,
+      "endTime": 28.149,
+      "text": "No. Just show your original ticket at Gate Four. Boarding opens fifteen minutes before departure."
+    },
+    {
+      "startTime": 28.649,
+      "endTime": 31.173,
+      "text": "Why was a train canceled?"
+    },
+    {
+      "startTime": 31.673,
+      "endTime": 34.827,
+      "text": "At what time is the replacement train?"
+    },
+    {
+      "startTime": 35.327,
+      "endTime": 37.831,
+      "text": "What should the passenger show?"
+    }
+  ],
+  "part-3-7": [
+    {
+      "startTime": 0.35,
+      "endTime": 6.483,
+      "text": "I'm returning the camera this afternoon, but I want to keep the tripod until Sunday."
+    },
+    {
+      "startTime": 6.983,
+      "endTime": 12.747,
+      "text": "We can extend the tripod rental. Do you still have the agreement number?"
+    },
+    {
+      "startTime": 13.247,
+      "endTime": 19.94,
+      "text": "Yes, it's forty eight sixty. Can I pay the extension fee with the deposit?"
+    },
+    {
+      "startTime": 20.44,
+      "endTime": 27.474,
+      "text": "The deposit is refunded separately. You'll need to pay the fee when you bring the tripod back."
+    },
+    {
+      "startTime": 27.974,
+      "endTime": 30.678,
+      "text": "Which item will be kept longer?"
+    },
+    {
+      "startTime": 31.178,
+      "endTime": 34.377,
+      "text": "What number does the employee ask for?"
+    },
+    {
+      "startTime": 34.877,
+      "endTime": 37.796,
+      "text": "When will the extension fee be paid?"
+    }
+  ],
+  "part-3-8": [
+    {
+      "startTime": 0.35,
+      "endTime": 3.964,
+      "text": "Have the name badges arrived from the printer yet?"
+    },
+    {
+      "startTime": 4.464,
+      "endTime": 9.338,
+      "text": "Yes, but the guest speaker's badge has the wrong company name."
+    },
+    {
+      "startTime": 9.838,
+      "endTime": 17.471,
+      "text": "Her company is Altair Design. Please make a replacement on the label printer by the reception desk."
+    },
+    {
+      "startTime": 17.971,
+      "endTime": 23.439,
+      "text": "I'll do that now. The speaker is due to arrive at eleven twenty."
+    },
+    {
+      "startTime": 23.939,
+      "endTime": 26.543,
+      "text": "What is incorrect on a badge?"
+    },
+    {
+      "startTime": 27.043,
+      "endTime": 29.398,
+      "text": "Where is the label printer?"
+    },
+    {
+      "startTime": 29.898,
+      "endTime": 32.487,
+      "text": "When is the speaker expected?"
+    }
+  ],
+  "part-3-9": [
+    {
+      "startTime": 0.35,
+      "endTime": 7.278,
+      "text": "I'm looking for the illustrated guide to city gardens. Your website says it's sold out here."
+    },
+    {
+      "startTime": 7.778,
+      "endTime": 13.032,
+      "text": "We don't have it at this branch, but our Riverside shop has a copy."
+    },
+    {
+      "startTime": 13.532,
+      "endTime": 19.451,
+      "text": "Could they set it aside? I’ll be near Riverside tomorrow morning before work."
+    },
+    {
+      "startTime": 19.951,
+      "endTime": 25.069,
+      "text": "Of course. Give me your name and I'll call them while you're here."
+    },
+    {
+      "startTime": 25.569,
+      "endTime": 28.264,
+      "text": "What item is being requested?"
+    },
+    {
+      "startTime": 28.764,
+      "endTime": 31.288,
+      "text": "Where is a copy available?"
+    },
+    {
+      "startTime": 31.788,
+      "endTime": 34.582,
+      "text": "What will the employee do next?"
+    }
+  ],
+  "part-3-10": [
+    {
+      "startTime": 0.35,
+      "endTime": 6.304,
+      "text": "I'm here for two exhibition posters. I approved the proofs yesterday."
+    },
+    {
+      "startTime": 6.804,
+      "endTime": 14.007,
+      "text": "They're ready. A colleague can hand them to you, but could you check the print size before leaving?"
+    },
+    {
+      "startTime": 14.507,
+      "endTime": 20.566,
+      "text": "Certainly. I ordered the larger size because they'll be displayed in the lobby."
+    },
+    {
+      "startTime": 21.066,
+      "endTime": 24.454,
+      "text": "Your receipt is inside the cardboard tube."
+    },
+    {
+      "startTime": 24.954,
+      "endTime": 27.614,
+      "text": "What is the customer collecting?"
+    },
+    {
+      "startTime": 28.114,
+      "endTime": 33.092,
+      "text": "Look at the graphic. Which counter should the customer use?"
+    },
+    {
+      "startTime": 33.592,
+      "endTime": 36.116,
+      "text": "What should the customer check?"
+    }
+  ],
+  "part-3-11": [
+    {
+      "startTime": 0.35,
+      "endTime": 7.348,
+      "text": "New staff still can't access the scheduling dashboard. Did you submit their usernames?"
+    },
+    {
+      "startTime": 7.848,
+      "endTime": 15.067,
+      "text": "Yes, this morning. IT says access becomes active after the security quiz."
+    },
+    {
+      "startTime": 15.567,
+      "endTime": 22.58,
+      "text": "Then we should move the dashboard demonstration to Friday. They can complete the quiz on Thursday."
+    },
+    {
+      "startTime": 23.08,
+      "endTime": 28.229,
+      "text": "I'll tell the trainer and send the quiz link to the new hires this afternoon."
+    },
+    {
+      "startTime": 28.729,
+      "endTime": 31.833,
+      "text": "What are the staff unable to access?"
+    },
+    {
+      "startTime": 32.333,
+      "endTime": 35.232,
+      "text": "What must staff complete first?"
+    },
+    {
+      "startTime": 35.732,
+      "endTime": 38.506,
+      "text": "What will take place on Friday?"
+    }
+  ],
+  "part-3-12": [
+    {
+      "startTime": 0.35,
+      "endTime": 5.419,
+      "text": "The neighborhood clean-up is Saturday. Are we meeting in the park?"
+    },
+    {
+      "startTime": 5.919,
+      "endTime": 13.432,
+      "text": "We were, but the walking path is closed for repairs. We'll meet by the library instead."
+    },
+    {
+      "startTime": 13.932,
+      "endTime": 17.096,
+      "text": "Should volunteers still bring gloves?"
+    },
+    {
+      "startTime": 17.596,
+      "endTime": 26.229,
+      "text": "Yes, but we'll provide bags and litter pickers. Please update the social media post with the new location."
+    },
+    {
+      "startTime": 26.729,
+      "endTime": 29.673,
+      "text": "Why was the meeting place changed?"
+    },
+    {
+      "startTime": 30.173,
+      "endTime": 32.767,
+      "text": "What should volunteers bring?"
+    },
+    {
+      "startTime": 33.267,
+      "endTime": 35.671,
+      "text": "What needs to be updated?"
+    }
+  ],
+  "part-3-13": [
+    {
+      "startTime": 0.35,
+      "endTime": 7.154,
+      "text": "We're preparing breakfast boxes for tomorrow's tour. I count eighteen reservations."
+    },
+    {
+      "startTime": 7.654,
+      "endTime": 15.822,
+      "text": "The tour guide just called. Three more guests joined, but one already paid for breakfast at the hotel."
+    },
+    {
+      "startTime": 16.322,
+      "endTime": 22.545,
+      "text": "So we need twenty boxes. I'll let the kitchen know before they start packing."
+    },
+    {
+      "startTime": 23.045,
+      "endTime": 29.709,
+      "text": "Good. Tell them to leave the boxes by the side entrance for the six thirty collection."
+    },
+    {
+      "startTime": 30.209,
+      "endTime": 32.558,
+      "text": "Who called with a change?"
+    },
+    {
+      "startTime": 33.058,
+      "endTime": 36.237,
+      "text": "How many breakfast boxes are needed?"
+    },
+    {
+      "startTime": 36.737,
+      "endTime": 39.431,
+      "text": "Where should the boxes be left?"
+    }
+  ],
+  "part-4-1": [
+    {
+      "startTime": 0.35,
+      "endTime": 23.83,
+      "text": "Attention, library visitors. The desks on the second floor will close at four today so technicians can test the building's wireless network. If you need a quiet place to work after four, please use the study area next to the children's section. The main entrance and the book return will remain open until the usual closing time."
+    },
+    {
+      "startTime": 24.33,
+      "endTime": 26.929,
+      "text": "Where is this announcement made?"
+    },
+    {
+      "startTime": 27.429,
+      "endTime": 30.068,
+      "text": "Why will desks close early?"
+    },
+    {
+      "startTime": 30.568,
+      "endTime": 33.498,
+      "text": "Where may people work after four?"
+    }
+  ],
+  "part-4-2": [
+    {
+      "startTime": 0.35,
+      "endTime": 23.565,
+      "text": "Hello, this is Nia from Amber Appliances. We've accepted your return request for the blender. Please include the jug and lid, but keep the recipe booklet. I will email a prepaid shipping label by the end of today. When the parcel arrives here, allow five business days for the refund to show on your account."
+    },
+    {
+      "startTime": 24.065,
+      "endTime": 26.55,
+      "text": "Why is the speaker calling?"
+    },
+    {
+      "startTime": 27.05,
+      "endTime": 29.559,
+      "text": "What should the customer keep?"
+    },
+    {
+      "startTime": 30.059,
+      "endTime": 32.988,
+      "text": "When will the shipping label be sent?"
+    }
+  ],
+  "part-4-3": [
+    {
+      "startTime": 0.35,
+      "endTime": 24.116,
+      "text": "Welcome to our new printing facility. We will begin in the design studio, where job files are prepared. Before visiting the production floor, everyone must put on the safety glasses in the blue cabinet. Please leave your drinks here. At the end of the tour, our technicians can answer questions beside the sample display."
+    },
+    {
+      "startTime": 24.616,
+      "endTime": 27.3,
+      "text": "What will visitors see first?"
+    },
+    {
+      "startTime": 27.8,
+      "endTime": 30.169,
+      "text": "What must visitors wear?"
+    },
+    {
+      "startTime": 30.669,
+      "endTime": 34.423,
+      "text": "Where can visitors ask technicians questions?"
+    }
+  ],
+  "part-4-4": [
+    {
+      "startTime": 0.35,
+      "endTime": 25.291,
+      "text": "Here is the Saturday travel forecast. Morning fog may delay ferries across the bay, especially before nine. Road conditions should be clear, so shuttle buses are expected to run normally. By noon, the fog should lift, but take a light jacket if you'll be outdoors near the shore. The wind will stay cool through the afternoon."
+    },
+    {
+      "startTime": 25.791,
+      "endTime": 28.1,
+      "text": "What may delay ferries?"
+    },
+    {
+      "startTime": 28.6,
+      "endTime": 32.289,
+      "text": "Which service is expected to run on schedule?"
+    },
+    {
+      "startTime": 32.789,
+      "endTime": 35.868,
+      "text": "What does the speaker recommend bringing?"
+    }
+  ],
+  "part-4-5": [
+    {
+      "startTime": 0.35,
+      "endTime": 24.725,
+      "text": "Thank you for booking Saturday's matinee at Hillview Theatre. We are sending this message because the performance will start thirty minutes later than planned. The new start time is two thirty. The original tickets are still valid. If the new time does not work for you, contact our box office before Friday evening and we can arrange an exchange."
+    },
+    {
+      "startTime": 25.225,
+      "endTime": 27.33,
+      "text": "What has changed?"
+    },
+    {
+      "startTime": 27.83,
+      "endTime": 31.479,
+      "text": "What should customers do with existing tickets?"
+    },
+    {
+      "startTime": 31.979,
+      "endTime": 34.638,
+      "text": "Who can arrange an exchange?"
+    }
+  ],
+  "part-4-6": [
+    {
+      "startTime": 0.35,
+      "endTime": 24.945,
+      "text": "Good morning, workshop guests. The instructor for the clay session is on site and ready to begin at the listed time. If you have enrolled in that session, please collect an apron from the welcome desk before heading to the room. All clay and tools are provided. At the end, leave your project on the drying shelves for collection next week."
+    },
+    {
+      "startTime": 25.445,
+      "endTime": 30.954,
+      "text": "Look at the graphic. Where will the speaker's workshop take place?"
+    },
+    {
+      "startTime": 31.454,
+      "endTime": 34.943,
+      "text": "What should participants collect before entering?"
+    },
+    {
+      "startTime": 35.443,
+      "endTime": 38.202,
+      "text": "What will be collected next week?"
+    }
+  ],
+  "part-4-7": [
+    {
+      "startTime": 0.35,
+      "endTime": 24.528,
+      "text": "From Monday, eight rental bicycles will be available behind the visitor center. To borrow one, scan the code on the bicycle stand and enter your phone number. The first hour is free this week. Please return your bicycle before the visitor center closes and attach it to any empty slot. Helmets are available inside the center."
+    },
+    {
+      "startTime": 25.028,
+      "endTime": 27.847,
+      "text": "Where are the bicycles located?"
+    },
+    {
+      "startTime": 28.347,
+      "endTime": 31.086,
+      "text": "What detail do riders enter?"
+    },
+    {
+      "startTime": 31.586,
+      "endTime": 34.715,
+      "text": "What is offered at no cost this week?"
+    }
+  ],
+  "part-4-8": [
+    {
+      "startTime": 0.35,
+      "endTime": 24.889,
+      "text": "Before opening, please note two menu changes. We have run out of mushroom soup. Today's starter will be carrot and ginger soup instead. The lunch special still includes a drink, but guests can now choose lemonade in addition to tea or coffee. Make sure the handwritten board beside the door lists these changes before customers arrive."
+    },
+    {
+      "startTime": 25.389,
+      "endTime": 27.618,
+      "text": "Who is being addressed?"
+    },
+    {
+      "startTime": 28.118,
+      "endTime": 30.597,
+      "text": "Which dish is unavailable?"
+    },
+    {
+      "startTime": 31.097,
+      "endTime": 33.281,
+      "text": "What should be updated?"
+    }
+  ],
+  "part-4-9": [
+    {
+      "startTime": 0.35,
+      "endTime": 23.501,
+      "text": "This is a message for Ms. Davin from Ridgeway Heating. Our technician will arrive between ten and eleven tomorrow to inspect your heater. You mentioned that parking is limited, so we are sending someone with a small van. Please make sure the side gate is unlocked. Call us this afternoon only if you need to change the appointment."
+    },
+    {
+      "startTime": 24.001,
+      "endTime": 26.235,
+      "text": "What will be inspected?"
+    },
+    {
+      "startTime": 26.735,
+      "endTime": 30.059,
+      "text": "Why will the technician use a small van?"
+    },
+    {
+      "startTime": 30.559,
+      "endTime": 33.798,
+      "text": "What should the customer do before the visit?"
+    }
+  ],
+  "part-4-10": [
+    {
+      "startTime": 0.35,
+      "endTime": 24.725,
+      "text": "This week's Riverside Market will take place in the community hall instead of the square. The weather service is predicting strong winds, and the outdoor stalls cannot operate safely. Vendors can unload from seven using the rear entrance. Shoppers should still arrive at the usual opening time, nine o'clock. Admission remains free."
+    },
+    {
+      "startTime": 25.225,
+      "endTime": 27.86,
+      "text": "Where will the market be held?"
+    },
+    {
+      "startTime": 28.36,
+      "endTime": 30.994,
+      "text": "Why was the venue changed?"
+    },
+    {
+      "startTime": 31.494,
+      "endTime": 34.333,
+      "text": "When may vendors begin unloading?"
+    }
+  ]
+}

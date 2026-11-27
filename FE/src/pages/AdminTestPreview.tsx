@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Loader2, Eye } from 'lucide-react';
-import { fetchApi } from '../lib/api';
+import { fetchApi, resolveMediaUrl } from '../lib/api';
 import { AccuracyBadge } from '../components/DistBar';
 
 /** Chu cai dap an (A-D), ho tro ca chuoi "A. ..." lan object {id, text}. */
@@ -126,8 +126,8 @@ export default function AdminTestPreview() {
         {groups.map((group: any, groupIndex: number) => (
           <section key={group.id} className="card space-y-4">
             <h2 className="font-semibold text-primary-700">Nhóm {groupIndex + 1} - Part {group.partNumber}</h2>
-            {group.audioUrl && <audio controls src={group.audioUrl} className="w-full" />}
-            {group.imageUrl && <img src={group.imageUrl} alt="Question group" className="max-h-64 rounded-lg" />}
+            {group.audioUrl && <audio controls src={resolveMediaUrl(group.audioUrl)} className="w-full" />}
+            {group.imageUrl && <img src={resolveMediaUrl(group.imageUrl)} alt="Question group" className="max-h-64 rounded-lg" />}
             {group.passageText && <p className="whitespace-pre-wrap bg-slate-50 rounded-inner p-4 text-slate-700">{group.passageText}</p>}
             {(group.questions || []).map((question: any) => {
               running += 1;

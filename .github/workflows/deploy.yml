@@ -5,27 +5,17 @@ on:
     branches: [main]
   workflow_dispatch:
 
+concurrency:
+  group: api-deploy
+  cancel-in-progress: false
+
 jobs:
   verify:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-      - run: npm ci
-      - run: npx prisma validate
-        env:
-          DATABASE_URL: "postgresql://user:password@localhost:5432/mydb"
-      - run: npx prisma generate
-        env:
-          DATABASE_URL: "postgresql://user:password@localhost:5432/mydb"
-      - run: npx tsc --noEmit
-      - run: npm run build:fe
+    uses: ./.github/workflows/ci.yml
 
   deploy-render:
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       RENDER_HOOK: ${{ secrets.RENDER_DEPLOY_HOOK_URL }}
@@ -36,6 +26,7 @@ jobs:
 
   deploy-railway:
     needs: verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     env:
       RAILWAY_HOOK: ${{ secrets.RAILWAY_DEPLOY_HOOK_URL }}

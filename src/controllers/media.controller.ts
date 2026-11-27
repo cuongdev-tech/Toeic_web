@@ -9,6 +9,23 @@ import { validateMediaFile } from '../utils/media-validation';
 async function removeOldMediaUrl(url: string | null, field: 'audioUrl' | 'imageUrl'): Promise<void> {
   if (!url) return;
   try {
+    const [otherGroup, snapshot, versions, clips] = await Promise.all([
+      prisma.questionGroup.findFirst({ where: { OR: [{ audioUrl: url }, { imageUrl: url }] }, select: { id: true } }),
+      prisma.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "test_attempts"
+        WHERE jsonb_path_exists("examSnapshot",
+          '$.questions[*].group ? (@.audioUrl == $url || @.imageUrl == $url)',
+          jsonb_build_object('url', ${url}::text))
+        LIMIT 1
+      `,
+      prisma.$queryRaw<{ id: string }[]>`
+        SELECT "id" FROM "test_versions" WHERE jsonb_path_exists("snapshot",
+          '$.questions[*].group ? (@.audioUrl == $url || @.imageUrl == $url)',
+          jsonb_build_object('url', ${url}::text)) LIMIT 1
+      `,
+      prisma.studyRecord.findFirst({ where: { kind: 'LISTENING_CLIP', value: { path: ['audioUrl'], equals: url } }, select: { key: true } }),
+    ]);
+    if (otherGroup || snapshot.length || versions.length || clips) return;
     if (url.startsWith('/uploads/')) {
       const safeName = path.basename(url.slice('/uploads/'.length).replace(/^\/+/, ''));
       if (safeName) {
@@ -24,6 +41,7 @@ async function removeOldMediaUrl(url: string | null, field: 'audioUrl' | 'imageU
 }
 
 export const uploadGroupMedia = async (req: Request, res: Response): Promise<void> => {
+  const updates: { audioUrl?: string; imageUrl?: string } = {};
   try {
     const groupId = String(req.params.groupId);
     const group = await prisma.questionGroup.findUnique({ where: { id: groupId }, select: { id: true, audioUrl: true, imageUrl: true } });
@@ -57,8 +75,7 @@ export const uploadGroupMedia = async (req: Request, res: Response): Promise<voi
     }
 
     const uploadDir = path.join(process.cwd(), 'public', 'uploads');
-    await fs.mkdir(uploadDir, { recursive: true });
-    const updates: { audioUrl?: string; imageUrl?: string } = {};
+    if (!isCloudinaryConfigured()) await fs.mkdir(uploadDir, { recursive: true });
     for (const { field, file, type } of checkedEntries) {
       // Extension suy từ MIME đã validate + magic bytes (không dùng originalname giả được).
       let url: string;
@@ -73,17 +90,25 @@ export const uploadGroupMedia = async (req: Request, res: Response): Promise<voi
       if (field === 'audio') updates.audioUrl = url;
       if (field === 'image') updates.imageUrl = url;
     }
-    // Xóa file cũ sau khi đã có file mới (không rác storage local/Cloudinary).
-    if (updates.audioUrl && group.audioUrl && group.audioUrl !== updates.audioUrl) {
-      await removeOldMediaUrl(group.audioUrl, 'audioUrl');
-    }
-    if (updates.imageUrl && group.imageUrl && group.imageUrl !== updates.imageUrl) {
-      await removeOldMediaUrl(group.imageUrl, 'imageUrl');
-    }
-    const updatedGroup = await prisma.questionGroup.update({ where: { id: groupId }, data: updates });
-    // 200 (cập nhật group đã tồn tại), không phải 201 Created.
+    const { previous, updatedGroup } = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "question_groups" WHERE "id" = ${groupId} FOR UPDATE`;
+      const previous = await tx.questionGroup.findUniqueOrThrow({ where: { id: groupId } });
+      const updatedGroup = await tx.questionGroup.update({ where: { id: groupId }, data: updates });
+      await tx.auditLog.create({
+        data: { actorId: req.user!.id, action: 'QUESTION_GROUP_MEDIA_UPLOADED', entity: 'QuestionGroup', entityId: groupId, metadata: { fields: Object.keys(updates) } },
+      });
+      return { previous, updatedGroup };
+    });
+    await Promise.all([
+      updates.audioUrl === undefined ? undefined : removeOldMediaUrl(previous.audioUrl, 'audioUrl'),
+      updates.imageUrl === undefined ? undefined : removeOldMediaUrl(previous.imageUrl, 'imageUrl'),
+    ]);
     res.status(200).json({ success: true, data: { group: updatedGroup } });
   } catch (e) {
+    await Promise.all([
+      removeOldMediaUrl(updates.audioUrl ?? null, 'audioUrl'),
+      removeOldMediaUrl(updates.imageUrl ?? null, 'imageUrl'),
+    ]);
     console.error('[Upload Group Media Error]:', e);
     res.status(500).json({ success: false, message: 'Không thể tải media lúc này.' });
   }
@@ -94,13 +119,22 @@ export const deleteGroupMedia = async (req: Request, res: Response): Promise<voi
     const groupId = String(req.params.groupId);
     const field: 'audioUrl' | 'imageUrl' = req.body.field;
     if (field !== 'audioUrl' && field !== 'imageUrl') { res.status(400).json({ success: false, message: 'Media field không hợp lệ.' }); return; }
-    const group = await prisma.questionGroup.findUnique({ where: { id: groupId }, select: { audioUrl: true, imageUrl: true } });
-    if (!group) { res.status(404).json({ success: false, message: 'Không tìm thấy nhóm câu hỏi.' }); return; }
-    const url = group[field];
-    // Chốt DB trước (set null), rồi mới xóa file cũ best-effort: DB lỗi thì file vẫn còn
-    // nguyên chứ không rơi vào trạng thái URL trỏ file đã mất.
-    const updatedGroup = await prisma.questionGroup.update({ where: { id: groupId }, data: { [field]: null } });
-    if (url) await removeOldMediaUrl(url, field);
+    const result = await prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "question_groups" WHERE "id" = ${groupId} FOR UPDATE`;
+      const group = await tx.questionGroup.findUnique({ where: { id: groupId }, select: { audioUrl: true, imageUrl: true } });
+      if (!group) return null;
+      const updatedGroup = await tx.questionGroup.update({ where: { id: groupId }, data: { [field]: null } });
+      await tx.auditLog.create({
+        data: { actorId: req.user!.id, action: 'QUESTION_GROUP_MEDIA_DELETED', entity: 'QuestionGroup', entityId: groupId, metadata: { field } },
+      });
+      return { url: group[field], updatedGroup };
+    });
+    if (!result) {
+      res.status(404).json({ success: false, message: 'Không tìm thấy nhóm câu hỏi.' });
+      return;
+    }
+    await removeOldMediaUrl(result.url, field);
+    const { updatedGroup } = result;
     res.json({ success: true, data: { group: updatedGroup } });
   } catch (e) {
     console.error('[Delete Group Media Error]:', e);

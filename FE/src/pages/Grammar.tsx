@@ -1,6 +1,6 @@
+import { fetchPracticeSet } from '../lib/practice-grade';
 import React, { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { fetchApi } from '../lib/api';
 import { logPracticeSession } from '../lib/practice-session';
 import { GRAMMAR_TOPICS, type GrammarTopic } from '../lib/grammar-topics';
 import QuizRunner, { type RunnerQuestion, type RunnerResult } from '../components/QuizRunner';
@@ -36,7 +36,7 @@ export default function Grammar() {
       let list: RunnerQuestion[] = [];
       for (const part of topicParts) {
         try {
-          const res = await fetchApi(`/tests/practice?part=${part}&limit=10&tags=${encodeURIComponent(t.tag)}`);
+          const res = await fetchPracticeSet(`/tests/practice?part=${part}&limit=10&tags=${encodeURIComponent(t.tag)}`);
           const got: RunnerQuestion[] = res.data?.questions || [];
           if (got.length) {
             list = list.concat(got);
@@ -51,7 +51,7 @@ export default function Grammar() {
       if (!list.length) {
         for (const part of topicParts) {
           try {
-            const res = await fetchApi(`/tests/practice?part=${part}&limit=10`);
+            const res = await fetchPracticeSet(`/tests/practice?part=${part}&limit=10`);
             const got: RunnerQuestion[] = res.data?.questions || [];
             if (got.length) {
               list = got.slice(0, 10);
@@ -89,6 +89,7 @@ export default function Grammar() {
       partNumber: t.parts.length === 1 ? t.parts[0] : null,
       total: result.total,
       correct: result.correct,
+      receipts: result.receipts,
       seconds: result.seconds,
     });
   };

@@ -8,33 +8,39 @@
     "fe": "cd FE && npx vite",
     "build": "prisma generate && tsc --noEmit false",
     "build:fe": "cd FE && npx vite build",
-    "test": "node --import tsx --test src/utils/*.test.ts src/app.test.ts",
-    "start": "node dist/server.js"
+    "typecheck:fe": "tsc -p FE/tsconfig.json",
+    "test": "node --import tsx --test src/utils/*.test.ts src/*.test.ts",
+    "start": "node dist/server.js",
+    "test:e2e": "playwright test"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "bcrypt": "^6.0.0",
     "cloudinary": "^2.11.0",
     "clsx": "^2.1.1",
     "cors": "^2.8.6",
+    "csv-parse": "^7.0.3",
     "dotenv": "^17.4.2",
-    "express": "^5.2.1",
+    "express": "^5.3.0",
     "jsonwebtoken": "^9.0.3",
     "lucide-react": "^1.33.0",
-    "multer": "^2.3.0",
-    "nodemailer": "^10.0.0",
+    "multer": "^2.5.0",
+    "nodemailer": "^10.6.1",
+    "prisma": "7.10.1",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",
     "react-router-dom": "^7.18.2",
+    "read-excel-file": "^9.3.20",
     "recharts": "^3.10.1",
-    "tailwind-merge": "^3.6.0",
-    "xlsx": "^0.18.5"
+    "tailwind-merge": "^3.6.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.1",
     "@tailwindcss/postcss": "^4.3.3",
     "@types/bcrypt": "^6.0.0",
     "@types/cors": "^2.8.19",
@@ -47,13 +53,19 @@
     "@types/react-dom": "^19.2.4",
     "@vitejs/plugin-react": "^6.1.0",
     "autoprefixer": "^10.5.4",
-    "nodemon": "^3.1.14",
     "postcss": "^8.5.26",
-    "prisma": "^6.19.3",
     "tailwindcss": "^4.3.3",
     "ts-node": "^10.9.2",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2",
     "vite": "^8.2.2"
+  },
+  "overrides": {
+    "@prisma/config": {
+      "effect": "3.22.1"
+    }
+  },
+  "engines": {
+    "node": "^22.12 || >=24.0"
   }
 }

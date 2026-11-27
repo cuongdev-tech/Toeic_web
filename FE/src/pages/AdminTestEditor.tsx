@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { fetchApi } from '../lib/api';
+import { fetchApi, resolveMediaUrl } from '../lib/api';
 import { Plus, ArrowLeft, BookOpen, FileAudio, FileText, Trash2, Pencil, Save, X, Unlink, Eye, BarChart3, ChevronUp, ChevronDown } from 'lucide-react';
 import { AccuracyBadge, DistBar } from '../components/DistBar';
 
@@ -700,7 +700,7 @@ export default function AdminTestEditor() {
 
             {group.audioUrl && (
               <div className="bg-slate-50 p-3 rounded-xl border border-slate-100">
-                <audio controls src={group.audioUrl} className="w-full h-10" />
+                <audio controls src={resolveMediaUrl(group.audioUrl)} className="w-full h-10" />
               </div>
             )}
 

@@ -7,6 +7,7 @@ declare global {
         id: string;
         role: string;
         tokenType?: string;
+        jti?: string;
         iat?: number;
         exp?: number;
       };

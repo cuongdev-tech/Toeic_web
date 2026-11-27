@@ -33,7 +33,7 @@ interface TodayData {
     unresolvedTotal: number;
   } | null;
   streak?: { todayDone: boolean; currentStreak: number };
-  inProgress?: Array<{ id: string; testId: string; test?: { title: string } }>;
+  inProgress?: Array<{ id: string; testId: string; section?: string; test?: { title: string } }>;
 }
 
 /**
@@ -41,6 +41,8 @@ interface TodayData {
  * trong một màn hình. Số liệu tái dùng GET /dashboard/student, không API mới.
  */
 export default function Today() {
+  const [serverDailyDone, setServerDailyDone] = useState(false);
+  useEffect(() => { void fetchApi('/study/plan/daily').then(({ data }) => setServerDailyDone(data.includes(vnDateKey()))).catch(() => undefined); }, []);
   const [data, setData] = useState<TodayData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
@@ -74,7 +76,7 @@ export default function Today() {
   const inProgress = data.inProgress ?? [];
   const exam = data.examPlan;
 
-  const dailyDone = isDailyDone(vnDateKey());
+  const dailyDone = serverDailyDone || isDailyDone(vnDateKey());
   // User mới (chưa có studyPlan, chưa giữ streak): due/unresolved = 0 là do
   // sổ trống chứ không phải đã làm xong — không tự tick để khỏi hiện 2/4 oan.
   const hasHistory = (data.studyPlan?.length ?? 0) > 0 || todayDone;
@@ -85,6 +87,7 @@ export default function Today() {
 
   return (
     <div className="page page-md space-y-6">
+      <Link to="/study-plan" className="btn-secondary w-fit">Lộ trình 7 ngày</Link>
       <div className="hero hero-indigo">
         <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/10" />
         <div className="relative">
@@ -162,7 +165,7 @@ export default function Today() {
           <h2 className="font-semibold text-slate-900 mb-3">Bài đang làm dở ({inProgress.length})</h2>
           <div className="space-y-2">
             {inProgress.slice(0, 3).map((a) => (
-              <Link key={a.id} to={`/tests/${a.testId}/room`} className="flex items-center justify-between gap-3 rounded-inner border border-slate-200 px-4 py-3 hover:border-primary-300 transition-colors">
+              <Link key={a.id} to={`/tests/${a.testId}/room?section=${a.section ?? 'FULL'}`} className="flex items-center justify-between gap-3 rounded-inner border border-slate-200 px-4 py-3 hover:border-primary-300 transition-colors">
                 <span className="text-sm font-medium text-slate-800 truncate">{a.test?.title || 'Đề thi'}</span>
                 <span className="text-sm font-semibold text-primary-600 flex items-center gap-1 shrink-0">Tiếp tục <ArrowRight className="w-4 h-4" /></span>
               </Link>

@@ -21,20 +21,25 @@ export const mediaUpload = multer({
   },
 });
 
+export function questionImportFormat(file: Express.Multer.File): 'csv' | 'xlsx' | null {
+  const extension = file.originalname.toLowerCase();
+  if (extension.endsWith('.csv') && ['text/csv', 'application/vnd.ms-excel', 'application/octet-stream'].includes(file.mimetype)) {
+    return 'csv';
+  }
+  if (extension.endsWith('.xlsx') && ['application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/octet-stream'].includes(file.mimetype)) {
+    return 'xlsx';
+  }
+  return null;
+}
+
 export const spreadsheetUpload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 10 * 1024 * 1024 },
+  limits: { fileSize: 3 * 1024 * 1024, files: 1, fields: 0 },
   fileFilter: (_req, file, callback) => {
-    // Strict MIME nhu mediaUpload: khong cho qua bang duoi file (spoof MIME de vuot filter).
-    const allowed = new Set([
-      'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-      'application/vnd.ms-excel',
-      'text/csv',
-    ]);
-    if (allowed.has(file.mimetype)) {
+    if (questionImportFormat(file)) {
       callback(null, true);
       return;
     }
-    callback(new Error(`Định dạng file không hỗ trợ: ${file.mimetype}. Chỉ chấp nhận Excel (.xlsx/.xls) hoặc CSV.`));
+    callback(new Error(`Định dạng file không hỗ trợ: ${file.mimetype}. Chỉ chấp nhận Excel (.xlsx) hoặc CSV.`));
   },
 });

@@ -7,3 +7,6 @@ FE/dist/
 .env
 
 /generated/prisma
+/src/generated/prisma/
+/playwright-report/
+/test-results/

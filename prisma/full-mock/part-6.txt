@@ -1,0 +1,46 @@
+Temporary office access
+--
+To: Office staff
+Subject: Temporary access on Wednesday
+
+The front doors will be closed on Wednesday while the entry system is being [1]. Employees should use the south entrance, [2] will be staffed from seven in the morning. Please have your badge ready. [3] The main doors will reopen the [4] morning.
+--
+Choose the best answer for [1].|replaced|replace|replacement|replaces|Hệ thống đang được thay thế, dùng being replaced.
+Choose the best answer for [2].|which|who|whose|where|Which thay cho south entrance và làm chủ ngữ.
+Choose the best sentence for [3].|Visitors must sign in there before going upstairs.|The payroll deadline was extended last week.|The lift on the first floor is new.|We ordered more signs for the cafeteria.|There chỉ lối vào phía nam vừa nêu. Câu tiếp tục hướng dẫn vào văn phòng.
+Choose the best answer for [4].|following|previous|formerly|former|The following morning là sáng hôm sau.
+%%
+Trial subscription
+--
+To: Trial subscribers
+Subject: Your first monthly delivery
+
+Your first box will be [1] on April 8. It includes three coffees from different growers. [2] To change your next selection, log in to your account at least three days [3] your next delivery date. We will email a reminder to make the schedule easier to [4].
+--
+Choose the best answer for [1].|dispatched|dispatch|dispatching|dispatches|Your first box được gửi đi, dùng will be dispatched.
+Choose the best sentence for [2].|A card inside describes the origin and flavor of each coffee.|Our office moved to a larger building yesterday.|The display counter does not accept cash.|The delivery truck needs a replacement tire.|Câu bổ sung thông tin về ba loại cà phê trong hộp.
+Choose the best answer for [3].|before|since|among|through|Before cho biết cần đổi trước ngày giao ít nhất ba ngày.
+Choose the best answer for [4].|manage|managed|management|manages|Easy to manage dùng động từ nguyên mẫu sau to.
+%%
+Training seats
+--
+Subject: Registration for equipment training
+
+The Operations team will offer two introductory sessions next month. Each session is [1] to twelve employees because there are only six machines available. [2] Please choose your preferred date when completing the form. Anyone [3] cannot attend should email us so a spot can be offered to someone on the waiting [4].
+--
+Choose the best answer for [1].|limited|limiting|limit|limitation|Be limited to nghĩa là giới hạn ở tối đa một số lượng.
+Choose the best sentence for [2].|Participants will work in pairs during the practical exercises.|The Operations team closed the building yesterday.|All visitors should bring cash for the cafeteria.|A copy of our old handbook is online.|Hai người dùng chung một máy giải thích tỷ lệ 12 người và 6 máy.
+Choose the best answer for [3].|who|whom|whose|what|Who làm chủ ngữ của cannot attend.
+Choose the best answer for [4].|list|gate|stop|price|Waiting list là danh sách chờ.
+%%
+Product label notice
+--
+To: Shop supervisors
+Subject: New shelf labels
+
+The new price labels have arrived. They display the unit price more [1] than the current labels do. Please replace the old labels [2] the store closes on Sunday. [3] Department leads should report any discrepancies to Purchasing before the next day's [4].
+--
+Choose the best answer for [1].|clearly|clear|clarity|cleared|More clearly là trạng từ so sánh hơn, bổ nghĩa cho display.
+Choose the best answer for [2].|after|despite|into|beside|After nối mệnh đề chỉ thời gian thay nhãn, sau khi cửa hàng đóng.
+Choose the best sentence for [3].|Compare each label with the price shown in the register.|Hold all staff interviews near the loading dock.|We have changed our break schedule for next month.|The shop sold more umbrellas last spring.|Kiểm tra giá ở quầy là việc phù hợp trước khi báo chênh lệch.
+Choose the best answer for [4].|opening|opened|opens|openly|The next day's opening là giờ mở cửa ngày hôm sau.

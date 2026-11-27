@@ -1,0 +1,147 @@
+Room change
+--
+Our training room has a broken projector. Is there another room available this afternoon?
+Room 204 is free after two, but it only has twelve seats.
+We only have nine people. I'll ask Facilities to put a sign on the old door.
+Good. I'll change the room number in the calendar invitation now.
+--
+Why must the group move?|A projector is broken.|The class is too large.|A lift is out of service.|The room is being painted.|Người nói đầu nhắc máy chiếu bị hỏng.
+How many people will attend?|Nine.|Twelve.|Two.|Twenty.|Người tổ chức có chín người tham dự.
+What will be updated?|A calendar invitation.|A building map.|A visitor list.|A training manual.|Người thứ hai sẽ sửa số phòng trong lời mời trên lịch.
+%%
+Wrong shipment
+--
+Hi, this is Westbay Supplies. I'm calling about your order for forty blue folders.
+Thanks. The package arrived this morning, but the folders are green.
+I'm sorry. We can send the blue ones overnight. The driver can collect the green ones when delivering them.
+That works. I need the blue ones for Thursday's conference.
+--
+What problem does the customer report?|The folders are the wrong color.|The parcel was damaged.|Only half the order arrived.|The delivery fee was wrong.|Khách đặt bìa xanh dương nhưng nhận màu xanh lá.
+Who will collect the incorrect items?|The delivery driver.|A conference organizer.|The customer’s assistant.|A store manager.|Tài xế sẽ lấy bìa xanh lá khi giao hàng đổi.
+When does the customer need the folders?|For a Thursday conference.|For a Monday interview.|For a Friday shipment.|For a Tuesday workshop.|Khách cần bìa cho hội nghị thứ Năm.
+%%
+Bakery catering
+--
+I'd like to order sandwiches for a department lunch on Friday.
+We can prepare those. How many attendees are you expecting?
+Sixteen. Two of them need a vegetarian option. May we collect the order around eleven?
+Yes. You'll receive a payment link by email this afternoon.
+--
+Why is the caller placing an order?|For a department lunch.|For a birthday party.|For a weekly market.|For a cooking lesson.|Người gọi đặt đồ ăn cho bữa trưa của phòng ban.
+What special request is made?|Two vegetarian meals.|Gluten-free desserts.|A later delivery.|Extra plates.|Hai khách cần phần ăn chay.
+How will the caller get payment information?|By email.|In a text message.|On a printed invoice tomorrow.|By telephone the next day.|Cửa hàng sẽ gửi đường dẫn thanh toán qua email.
+%%
+Apartment repair
+--
+Good afternoon. The tap in my kitchen has been leaking since yesterday.
+I can send someone on Tuesday morning or Wednesday afternoon.
+I work from home on Wednesday, so that would be better. Should I clear the cabinet below the sink?
+Yes, please. The plumber needs room to reach the pipes.
+--
+What needs to be repaired?|A kitchen tap.|A bathroom window.|A bedroom light.|A door lock.|Người gọi báo vòi bếp bị rò.
+Which time is preferred?|Wednesday afternoon.|Tuesday morning.|Monday evening.|Thursday afternoon.|Người thuê làm ở nhà thứ Tư nên chọn khung đó.
+What should the resident do?|Empty a cabinet.|Turn off all the lights.|Wait at the front entrance.|Bring a replacement part.|Thợ cần chỗ tiếp cận ống dưới bồn.
+%%
+Gallery frame
+--
+Can you help me move this framed print to the east gallery?
+Yes, but we'll need a padded trolley. The one in the storeroom is being used.
+I saw another one near the freight elevator. Can you bring it here?
+Sure. I'll also ask Mel to unlock the gallery before we go up.
+--
+What is being moved?|A framed print.|A wooden cabinet.|A crate of books.|A large mirror.|Người nói đầu chỉ một bản in có khung.
+Where did someone see another trolley?|Near the freight elevator.|Outside the main entrance.|Inside the east gallery.|Beside the reception counter.|Người nói thứ ba chỉ vị trí gần thang nâng hàng.
+What will Mel be asked to do?|Unlock a gallery.|Print a new label.|Pack the artwork.|Order a trolley.|Người nói cuối sẽ nhờ Mel mở khóa phòng trưng bày.
+%%
+Train ticket
+--
+I purchased a ticket to Bellford for the eight ten train. Is it still on time?
+That train was canceled because of a signal fault. Your ticket is valid on the nine o'clock departure.
+Great. Do I have to print a replacement?
+No. Just show your original ticket at Gate Four. Boarding opens fifteen minutes before departure.
+--
+Why was a train canceled?|A signal was faulty.|There was heavy snow.|A driver was unavailable.|The train was overcrowded.|Nhân viên nói chuyến bị hủy vì lỗi tín hiệu.
+At what time is the replacement train?|Nine o'clock.|Eight ten.|Nine fifteen.|Ten o'clock.|Vé được dùng cho chuyến 9 giờ.
+What should the passenger show?|The original ticket.|A boarding receipt.|A photo of the gate.|A replacement voucher.|Không cần in lại. Hành khách trình vé ban đầu.
+%%
+Rental agreement
+--
+I'm returning the camera this afternoon, but I want to keep the tripod until Sunday.
+We can extend the tripod rental. Do you still have the agreement number?
+Yes, it's forty eight sixty. Can I pay the extension fee with the deposit?
+The deposit is refunded separately. You'll need to pay the fee when you bring the tripod back.
+--
+Which item will be kept longer?|A tripod.|A camera.|A memory card.|A carrying case.|Người thuê muốn giữ chân máy đến Chủ nhật.
+What number does the employee ask for?|An agreement number.|A bank account number.|A phone number.|A product serial number.|Nhân viên hỏi mã hợp đồng thuê.
+When will the extension fee be paid?|When the tripod is returned.|When the camera is collected.|Before the agreement is signed.|After the deposit expires.|Phí trả khi mang chân máy về cửa hàng.
+%%
+Conference badges
+--
+Have the name badges arrived from the printer yet?
+Yes, but the guest speaker's badge has the wrong company name.
+Her company is Altair Design. Please make a replacement on the label printer by the reception desk.
+I'll do that now. The speaker is due to arrive at eleven twenty.
+--
+What is incorrect on a badge?|A company name.|A date.|A title.|A photograph.|Tên công ty của diễn giả bị in sai.
+Where is the label printer?|By the reception desk.|On the second floor.|In the manager's office.|At the conference entrance.|Máy in nhãn nằm cạnh quầy tiếp tân.
+When is the speaker expected?|At eleven twenty.|At ten forty.|At twelve twenty.|At eleven fifty.|Người nói cuối nêu thời gian 11:20.
+%%
+Bookshop pickup
+--
+I'm looking for the illustrated guide to city gardens. Your website says it's sold out here.
+We don't have it at this branch, but our Riverside shop has a copy.
+Could they set it aside? I’ll be near Riverside tomorrow morning before work.
+Of course. Give me your name and I'll call them while you're here.
+--
+What item is being requested?|A garden guide.|A set of tools.|A magazine subscription.|A street map.|Người mua hỏi một sách hướng dẫn về vườn trong thành phố.
+Where is a copy available?|At the Riverside branch.|At the branch they are in.|At a public library.|At a warehouse downtown.|Cửa hàng tại Riverside còn một bản.
+What will the employee do next?|Call another branch.|Send a book by mail.|Check a library catalogue.|Refund an earlier purchase.|Nhân viên sẽ gọi sang Riverside để nhờ giữ sách.
+%%
+Print service menu
+++
+PRINT SERVICE MENU
+Express flyers — counter A
+Poster pickup — counter B
+Invoice corrections — counter C
+--
+I'm here for two exhibition posters. I approved the proofs yesterday.
+They're ready. A colleague can hand them to you, but could you check the print size before leaving?
+Certainly. I ordered the larger size because they'll be displayed in the lobby.
+Your receipt is inside the cardboard tube.
+--
+What is the customer collecting?|Two posters.|A set of flyers.|A revised invoice.|A photo book.|Khách đến lấy hai áp phích triển lãm.
+Look at the graphic. Which counter should the customer use?|Counter B.|Counter A.|Counter C.|The payment kiosk.|Bảng dịch vụ ghi Poster pickup tại quầy B.
+What should the customer check?|The print size.|The paper color.|The delivery address.|The payment date.|Nhân viên đề nghị kiểm tra kích thước bản in.
+%%
+Software onboarding
+--
+New staff still can't access the scheduling dashboard. Did you submit their usernames?
+Yes, this morning. IT says access becomes active after the security quiz.
+Then we should move the dashboard demonstration to Friday. They can complete the quiz on Thursday.
+I'll tell the trainer and send the quiz link to the new hires this afternoon.
+--
+What are the staff unable to access?|A scheduling dashboard.|An employee cafeteria.|A video recording.|A parking garage.|Người nói đầu đề cập bảng điều khiển lịch.
+What must staff complete first?|A security quiz.|A medical form.|An interview.|A payment request.|IT mở quyền truy cập sau khi làm bài kiểm tra bảo mật.
+What will take place on Friday?|A dashboard demonstration.|A staff interview.|A system upgrade.|A security inspection.|Hai người dời buổi hướng dẫn dashboard sang thứ Sáu.
+%%
+Community event
+--
+The neighborhood clean-up is Saturday. Are we meeting in the park?
+We were, but the walking path is closed for repairs. We'll meet by the library instead.
+Should volunteers still bring gloves?
+Yes, but we'll provide bags and litter pickers. Please update the social media post with the new location.
+--
+Why was the meeting place changed?|A path is being repaired.|The library is closed.|Volunteers requested shade.|Equipment was delivered late.|Đường đi trong công viên đóng để sửa.
+What should volunteers bring?|Gloves.|Waste bags.|Litter pickers.|Paint brushes.|Găng tay vẫn là vật dụng người tham gia tự mang.
+What needs to be updated?|A social media post.|A repair contract.|A training video.|A supply invoice.|Người nói cuối yêu cầu cập nhật địa điểm trên bài đăng.
+%%
+Breakfast order
+--
+We're preparing breakfast boxes for tomorrow's tour. I count eighteen reservations.
+The tour guide just called. Three more guests joined, but one already paid for breakfast at the hotel.
+So we need twenty boxes. I'll let the kitchen know before they start packing.
+Good. Tell them to leave the boxes by the side entrance for the six thirty collection.
+--
+Who called with a change?|The tour guide.|A hotel receptionist.|A kitchen supervisor.|A bus driver.|Thông tin thay đổi đến từ hướng dẫn viên.
+How many breakfast boxes are needed?|Twenty.|Eighteen.|Nineteen.|Twenty-one.|18 cộng 3 rồi trừ 1 khách đã mua bữa sáng.
+Where should the boxes be left?|By the side entrance.|At the ticket office.|Inside the tour bus.|Near the kitchen window.|Người nói cuối yêu cầu để ở cửa bên.

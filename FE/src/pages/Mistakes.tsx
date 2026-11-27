@@ -1,3 +1,5 @@
+import MistakeAnnotation, { type Annotation } from '../components/MistakeAnnotation';
+import { downloadJson } from '../lib/download';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { fetchApi } from '../lib/api';
@@ -33,9 +35,13 @@ interface Mistake {
   lastSelected: string | null;
   lastTestTitle: string;
   lastAt: string | null;
+  annotation?: Annotation;
+  reviewCount?: number;
+  correctCount?: number;
+  nextReviewAt?: string | null;
 }
 
-type StatusTab = 'unresolved' | 'resolved' | 'all';
+type StatusTab = 'unresolved' | 'resolved' | 'all' | 'pinned';
 
 export default function Mistakes() {
   const navigate = useNavigate();
@@ -53,6 +59,10 @@ export default function Mistakes() {
   const [retryMode, setRetryMode] = useState(false);
   const [retryAnswers, setRetryAnswers] = useState<Record<string, string>>({});
   const [retryChecked, setRetryChecked] = useState(false);
+  const [retrySaving, setRetrySaving] = useState(false);
+  const [retryError, setRetryError] = useState('');
+  const [retryScore, setRetryScore] = useState(0);
+  const [reloadReviews, setReloadReviews] = useState(0);
   // Phân trang server (BE trả pagination): "Xem thêm" thay vì tưởng hết ở 100 câu.
   const [offset, setOffset] = useState(0);
   const [hasMore, setHasMore] = useState(false);
@@ -105,14 +115,36 @@ export default function Mistakes() {
     return () => {
       cancelled = true;
     };
-  }, [tab, part, debouncedQuery, offset, filterKey, navigate]);
+  }, [tab, part, debouncedQuery, offset, filterKey, navigate, reloadReviews]);
 
   // Dropdown Part cố định 1-7: suy từ trang đã tải sẽ giấu Part nằm ở trang sau.
   const parts = useMemo(() => [1, 2, 3, 4, 5, 6, 7], []);
   // Summary BE tính trên toàn sổ (chỉ chịu lọc part/search), KHÔNG theo tab trạng thái.
   const filtering = part !== 0 || debouncedQuery.trim() !== '';
   const retryList = useMemo(() => mistakes.filter((m) => !m.resolved), [mistakes]);
-  const retryScore = retryList.filter((m) => retryAnswers[m.questionId] === m.correctAnswer).length;
+  const finishReview = async () => {
+    setRetrySaving(true);
+    setRetryError('');
+    try {
+      const result = await fetchApi('/analytics/mistakes/reviews', {
+        method: 'POST',
+        body: JSON.stringify({ answers: Object.entries(retryAnswers).map(([questionId, selectedOption]) => ({ questionId, selectedOption })) }),
+      });
+      setRetryScore(result.data.reviews.filter((review: { isCorrect: boolean }) => review.isCorrect).length);
+      setRetryChecked(true);
+    } catch (error) {
+      setRetryError(error instanceof Error ? error.message : 'Không lưu được kết quả ôn.');
+    } finally {
+      setRetrySaving(false);
+    }
+  };
+
+  const exitReview = () => {
+    setRetryMode(false);
+    setRetryError('');
+    setOffset(0);
+    setReloadReviews((value) => value + 1);
+  };
 
   const toggleReveal = (id: string) =>
     setRevealed((prev) => {
@@ -133,6 +165,10 @@ export default function Mistakes() {
 
   return (
     <div className="page page-lg space-y-6">
+      <button className="btn-secondary" onClick={async () => {
+        try { const { data } = await fetchApi('/study/mistakes/export'); downloadJson('toeic-cau-da-ghim.json', data); }
+        catch (error) { setLoadError(error instanceof Error ? error.message : 'Chưa xuất được câu đã ghim.'); }
+      }}>Xuất câu đã ghim</button>
       <div className="hero hero-rose">
         <div className="hero-ring -right-12 -top-16 h-52 w-52 border-[22px] border-white/15" />
         <div className="relative">
@@ -172,7 +208,7 @@ export default function Mistakes() {
             </div>
             <div className="flex gap-2">
               {!retryChecked ? (
-                <button onClick={() => setRetryChecked(true)} disabled={Object.keys(retryAnswers).length === 0} className="btn-success px-6">
+                <button onClick={finishReview} disabled={retrySaving || Object.keys(retryAnswers).length === 0} className="btn-success px-6">
                   <CheckCircle2 className="w-4 h-4" /> Kiểm tra
                 </button>
               ) : (
@@ -180,11 +216,12 @@ export default function Mistakes() {
                   <RotateCcw className="w-4 h-4" /> Làm lại
                 </button>
               )}
-              <button onClick={() => setRetryMode(false)} className="btn-secondary px-4" aria-label="Thoát ôn tập">
+              <button onClick={exitReview} className="btn-secondary px-4" aria-label="Thoát ôn tập">
                 <X className="w-4 h-4" /> Thoát
               </button>
             </div>
           </div>
+          {retryError && <p role="alert" className="text-danger-600">{retryError}</p>}
           {retryChecked && retryScore === retryList.length && retryList.length > 0 && (
             <div className="card p-5 text-center" style={{ background: 'var(--color-success-50)', borderColor: 'var(--color-success-200)' }}>
               <Sparkles className="w-8 h-8 mx-auto" style={{ color: 'var(--color-success-600)' }} />
@@ -233,10 +270,10 @@ export default function Mistakes() {
           {/* Toolbar */}
           <div className="card p-4 flex flex-col gap-3 lg:flex-row lg:items-center">
             <div className="flex bg-slate-100 p-1 rounded-xl w-full lg:w-auto">
-              {(['unresolved', 'resolved', 'all'] as StatusTab[]).map((t) => (
+              {(['unresolved', 'resolved', 'all', 'pinned'] as StatusTab[]).map((t) => (
                 <button key={t} onClick={() => setTab(t)}
                   className={`flex-1 lg:flex-none px-4 py-2 rounded-lg text-sm font-medium transition-all ${tab === t ? 'bg-white text-primary-600 shadow-sm' : 'text-slate-600'}`}>
-                  {t === 'unresolved' ? `Cần ôn (${summary.unresolved})` : t === 'resolved' ? `Đã vững (${summary.resolved})` : 'Tất cả'}
+                  {t === 'unresolved' ? `Cần ôn (${summary.unresolved})` : t === 'resolved' ? `Đã vững (${summary.resolved})` : t === 'pinned' ? 'Đã ghim' : 'Tất cả'}
                 </button>
               ))}
             </div>
@@ -305,10 +342,12 @@ export default function Mistakes() {
                         </span>
                       )}
                       <span className="text-xs text-slate-400 ml-auto">
-                        {m.lastTestTitle}{m.lastAt ? ` • ${formatVnDate(m.lastAt)}` : ''}
+                        {m.lastTestTitle}{m.lastAt ? ` • ${formatVnDate(m.lastAt)}` : ''}{m.nextReviewAt && ` • Ôn lại ${formatVnDate(m.nextReviewAt)}`}
                       </span>
                     </div>
                     <p className="text-slate-900 font-medium mb-4">{m.questionText}</p>
+                      <MistakeAnnotation id={m.questionId} annotation={m.annotation} reviewCount={m.reviewCount} correctCount={m.correctCount} />
+
 
                     {open ? (
                       <div className="space-y-2">
