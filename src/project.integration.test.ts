@@ -15,6 +15,13 @@ const integration = { skip: !enabled };
 
 after(async () => { await prisma.$disconnect(); });
 
+test('access tokens issued in the same second differ within a session', (t) => {
+  t.mock.method(Date, 'now', () => 1_800_000_000_000);
+  const initial = signAccessToken('student', 'STUDENT', 'session');
+  const refreshed = signAccessToken('student', 'STUDENT', 'session');
+  assert.ok(initial !== refreshed, 'Refreshing must change the access token even in the same second');
+});
+
 async function client(t: TestContext) {
   const server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');

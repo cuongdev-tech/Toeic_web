@@ -47,7 +47,8 @@ export function isValidEmail(email: string): boolean {
 export function signAccessToken(userId: string, role: string, jti?: string): string {
   // Access ngắn 15 phút + refresh rotation: token trộm sau đổi/khóa pass chỉ sống tối đa 15 phút.
   // FE tự refresh khi 401 nên user thật không bị văng.
-  return jwt.sign({ id: userId, role, tokenType: 'access', jti }, getJwtSecret(), {
+  // jti identifies the session. The nonce distinguishes tokens issued within the same second.
+  return jwt.sign({ id: userId, role, tokenType: 'access', jti, nonce: crypto.randomUUID() }, getJwtSecret(), {
     algorithm: 'HS256',
     expiresIn: '15m',
   });
